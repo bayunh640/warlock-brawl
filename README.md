@@ -9,7 +9,11 @@
 - **统一 2 头身体素 Q 版 + 浮空岛美学**：面剔除 + 烘焙四角 AO 体素引擎，4 位差异化术士、体素骷髅双雄、6 张主题浮空岛地图（同时内置设置一键热切换 16k GLB 模型）。
 - **高性能 WebGL 架构**：固定 4 光源池零 Shader 重编 + Zero-GC `InstancedMesh` 粒子与地形装饰，实测 68~91 FPS。
 
-## 快速运行
+## 在线试玩（GitHub Pages）
+- 直接开打：https://bayunh640.github.io/warlock-brawl/
+- 3D 体素角色三视图预览：https://bayunh640.github.io/warlock-brawl/?preview=turnaround
+
+## 快速运行（本地开发）
 ```bash
 npm install
 npm run dev -- --port 5173 --strictPort

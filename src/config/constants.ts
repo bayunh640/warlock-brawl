@@ -563,7 +563,7 @@ export const SPAWNS = {
 } as const;
 
 export const VISUALS = {
-  DEFAULT_WIZARD_GLTF_URL: '/models/wizard.glb',
+  DEFAULT_WIZARD_GLTF_URL: './models/wizard.glb',
 
   CAMERA_OFFSET_Y: 21.5,
   CAMERA_OFFSET_Z: 21.0,

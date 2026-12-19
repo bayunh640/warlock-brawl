@@ -401,7 +401,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
   controls.appendChild(spinBtn);
 
   const gameLink = document.createElement('a');
-  gameLink.href = '/';
+  gameLink.href = './';
   gameLink.textContent = '返回实战';
   gameLink.style.cssText =
     'padding:5px 10px;border-radius:6px;background:#16a34a;color:#fff;font-size:12px;text-decoration:none;font-weight:600;';
