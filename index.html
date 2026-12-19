@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>术士之战 — 圆形竞技场与自定义技能配置</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- ===== Title Screen ===== -->
+    <div id="screen-title" class="screen-overlay">
+      <div class="menu-card">
+        <div class="menu-badge">WARLOCK BRAWL · 3D ARENA</div>
+        <h1 class="menu-title">术士之战</h1>
+        <p class="menu-subtitle">圆形竞技场 · 6 大特色地图 · 五大流派 16 法术自由配装 · 岩浆缩圈大乱斗</p>
+
+        <div id="title-map-picker" class="menu-map-picker">
+          <button data-map="map0" class="btn active" type="button">Map 0 · 平原</button>
+          <button data-map="map1" class="btn" type="button">Map 1 · 草地</button>
+          <button data-map="map2" class="btn" type="button">Map 2 · 石林</button>
+          <button data-map="map3" class="btn" type="button">Map 3 · 雪地</button>
+          <button data-map="map4" class="btn" type="button">Map 4 · 沙海</button>
+          <button data-map="map5" class="btn" type="button">Map 5 · 秘境</button>
+        </div>
+
+        <div id="title-loadout-preview" class="menu-loadout-preview"></div>
+
+        <div class="menu-buttons">
+          <button id="menu-resume" class="menu-btn primary hidden" type="button">继续对局 [ESC]</button>
+          <button id="menu-return-main" class="menu-btn hidden" type="button">返回主菜单（修改技能配置）</button>
+          <button id="menu-start" class="menu-btn primary" type="button">开始 6 回合经济赛（商店发育）</button>
+          <button id="menu-start-quick" class="menu-btn" type="button">快速自由对局（自选满技能 1 局）</button>
+          <button id="menu-loadout" class="menu-btn" type="button">技能配置（自由对局 4 格）</button>
+          <button id="menu-settings" class="menu-btn" type="button">设置（自定义快捷键与音效）</button>
+          <button id="menu-exit" class="menu-btn exit-btn" type="button" disabled title="暂未开放">退出游戏（暂未开放）</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Skill Loadout Modal (Pre-Match Only) ===== -->
+    <div id="modal-loadout" class="screen-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-title">技能配置（进局前锁定）</div>
+          <button id="loadout-close" class="btn secondary" type="button">完成</button>
+        </div>
+        <div class="modal-note">
+          技能栏 1 固定为 <strong>火球术</strong>；技能树分为 <strong>火焰 / 奥术 / 冰霜 / 死亡 / 护卫</strong> 五大流派，<strong>每系最多选 1 个技能</strong>、总计选 4 个技能（进入对局后锁定不可修改）。
+        </div>
+        <div id="loadout-slots-row" class="loadout-slots-row"></div>
+        <div id="skill-pool-grid" class="skill-pool-grid"></div>
+        <div class="modal-footer">
+          <button id="loadout-reset" class="btn secondary" type="button">恢复默认配置</button>
+          <button id="loadout-confirm" class="btn active" type="button">确认配置</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Settings Modal (Custom Keybinds + Audio) ===== -->
+    <div id="modal-settings" class="screen-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="modal-title">游戏设置与自定义快捷键</div>
+          <button id="settings-close" class="btn secondary" type="button">完成</button>
+        </div>
+        <div class="modal-note">
+          点击任意键位按钮后，按下键盘按键或鼠标左/右键即可完成绑定（重复键位将自动互换）。
+        </div>
+        <div class="setting-row" style="margin-bottom: 10px;">
+          <span>游戏音效（Web Audio）</span>
+          <button id="settings-audio-toggle" class="btn active" type="button">🔊 开启</button>
+        </div>
+        <div class="setting-row" style="margin-bottom: 10px;">
+          <span>画面特效（HDR 泛光 / 实时阴影）</span>
+          <div style="display: flex; gap: 6px;">
+            <button id="settings-bloom-toggle" class="btn active" type="button">✨ 泛光：开</button>
+            <button id="settings-shadow-toggle" class="btn active" type="button">🌓 阴影：开</button>
+          </div>
+        </div>
+        <div class="setting-row" style="margin-bottom: 10px;">
+          <span>角色画风（体素 Q 版 / GLB 高精模）</span>
+          <button id="settings-model-toggle" class="btn active" type="button">🧱 体素 Q 版</button>
+        </div>
+        <div class="setting-row" style="margin-bottom: 12px;">
+          <span>AI Bot 强度（对局对手难度）</span>
+          <div id="settings-bot-difficulty" style="display: flex; gap: 6px;">
+            <button data-diff="low" class="btn active" type="button">低级</button>
+            <button data-diff="medium" class="btn" type="button">中级</button>
+            <button data-diff="high" class="btn" type="button">高级</button>
+          </div>
+        </div>
+        <div id="settings-keybinds-list" class="settings-list"></div>
+        <div class="modal-footer">
+          <button id="settings-reset" class="btn secondary" type="button">恢复默认按键</button>
+          <button id="settings-save" class="btn active" type="button">保存并返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Inter-Round Economy Shop Modal (6-Round Mode) ===== -->
+    <div id="modal-shop" class="screen-overlay hidden">
+      <div class="modal-card shop-card">
+        <div class="shop-header">
+          <div class="shop-header-left">
+            <span id="shop-round-badge" class="menu-badge" style="margin-bottom: 0;">第 1 / 6 回合</span>
+            <span id="shop-score-pill" class="shop-score-pill">比分 你 0 : 0 AI</span>
+            <span id="shop-gold-pill" class="shop-gold-pill">💰 15 G</span>
+          </div>
+          <div class="shop-header-actions">
+            <button id="shop-undo-btn" class="btn secondary shop-util-btn" type="button" title="撤销上一步采购（也可在商店任意位置点击右键撤销）">↶ 撤销 (右键)</button>
+            <button id="shop-reset-btn" class="btn secondary shop-util-btn" type="button" title="一键撤销本回合全部采购，恢复进店初始金币与配置">↺ 重置本回合</button>
+            <button id="shop-return-menu" class="btn secondary" type="button">返回主菜单</button>
+            <button id="shop-start-round" class="btn shop-fight-btn" type="button">开始第 1 回合 ▶</button>
+          </div>
+        </div>
+
+        <div id="shop-income-bar" class="shop-income-bar hidden"></div>
+
+        <!-- Current Build Strip: 5 Skill Slots + 3 Passive Items + 1 Consumable -->
+        <div class="shop-build-strip">
+          <div class="shop-build-block">
+            <div class="shop-mini-title">当前技能栏（点击升级 / 出售，支持右键撤销 · 一键重置）</div>
+            <div id="shop-owned-skills" class="shop-owned-skills"></div>
+          </div>
+          <div class="shop-build-block narrow">
+            <div id="shop-gear-title" class="shop-mini-title">装备栏 (0/3) 与 本回合药剂 (0/1)</div>
+            <div id="shop-owned-gear" class="shop-owned-gear"></div>
+          </div>
+        </div>
+
+        <div id="shop-bot-intel" class="shop-bot-intel"></div>
+
+        <!-- Shop Category Tabs -->
+        <div class="shop-tabs">
+          <button id="shop-tab-skills" class="btn active" type="button">技能商店（买/升 Lv.1~3）</button>
+          <button id="shop-tab-items" class="btn secondary" type="button">被动装备（最多 3 件）</button>
+          <button id="shop-tab-consumables" class="btn secondary" type="button">回合药剂（每回合 1 瓶）</button>
+        </div>
+
+        <div id="shop-catalog" class="shop-catalog"></div>
+      </div>
+    </div>
+
+    <!-- ===== Exit Screen ===== -->
+    <div id="screen-exit" class="screen-overlay hidden">
+      <div class="menu-card">
+        <div class="menu-badge">SESSION ENDED</div>
+        <h2 class="menu-title" style="font-size: 30px;">感谢游玩《术士之战》</h2>
+        <p class="menu-subtitle">你可以直接关闭浏览器标签页，或点击下方按钮返回标题界面。</p>
+        <div class="menu-buttons">
+          <button id="exit-return" class="menu-btn primary" type="button">返回标题界面</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== In-Game HUD ===== -->
+    <div id="hud-ingame" class="hud hidden">
+      <div class="hud-top">
+        <div class="hud-left">
+          <div class="panel">
+            <div class="title">术士之战 · 圆形竞技场</div>
+            <div class="subtitle" id="hud-controls-hint">
+              WASD 移动 · 鼠标 360°瞄准 · 局内技能已锁定 · [R] 重开 · [X] 缩圈
+            </div>
+          </div>
+          <div class="panel controls-bar">
+            <button id="btn-back-menu" class="btn secondary" type="button">主菜单 [ESC]</button>
+            <button id="btn-map0" class="btn active" type="button">Map 0 · 平原</button>
+            <button id="btn-map1" class="btn" type="button">Map 1 · 草地</button>
+            <button id="btn-map2" class="btn" type="button">Map 2 · 石林</button>
+            <button id="btn-map3" class="btn" type="button">Map 3 · 雪地</button>
+            <button id="btn-map4" class="btn" type="button">Map 4 · 沙海</button>
+            <button id="btn-map5" class="btn" type="button">Map 5 · 秘境</button>
+            <button id="btn-reset" class="btn secondary" type="button">重置 [R]</button>
+            <button id="btn-shrink" class="btn danger" type="button">缩圈 [X]</button>
+            <button id="btn-mute" class="btn secondary" type="button">🔊 音效</button>
+          </div>
+          <div id="hud-toast" class="toast"></div>
+        </div>
+
+        <div id="hud-round-bar" class="panel hud-round-bar hidden">
+          <span id="hud-round-text" class="hud-round-text">第 1 / 6 回合</span>
+          <span id="hud-score-text" class="hud-score-text">你 0 : 0 AI</span>
+          <span id="hud-gold-text" class="hud-gold-text">💰 15G</span>
+          <span id="hud-gear-text" class="hud-gear-text"></span>
+        </div>
+
+        <div class="panel telemetry" id="telemetry">
+          <div>Map: <strong id="hud-map">map0 (平原竞技场)</strong></div>
+          <div id="hud-terrain-row" style="display: none;">
+            Terrain: <strong id="hud-terrain"></strong>
+          </div>
+          <div>Bot Skills: <strong id="hud-bot-skills">-</strong></div>
+          <div>
+            Lava Ring: <strong id="hud-zone">R=18.0 | 15.0s | 4/s</strong>
+          </div>
+          <div>Surface: <strong id="hud-surface">NORMAL</strong></div>
+          <div>Input Vel: <strong id="hud-input-vel">0.00 / 4.00 格/s</strong></div>
+          <div>Slow Penalty: <strong id="hud-slow">NONE</strong></div>
+          <div>Knockback: <strong id="hud-kb-vel">0.00 格/s</strong></div>
+          <div>Hits (Out/In) | Clash: <strong id="hud-hits">0 / 0 | 0</strong></div>
+          <div>Perf: <strong id="hud-perf">60 FPS | 0 calls</strong></div>
+        </div>
+      </div>
+
+      <!-- Death Banner -->
+      <div id="death-banner" class="result-banner">
+        <div id="death-title" class="result-title">你已阵亡</div>
+        <div id="death-sub" class="result-sub">生命值已归零，角色不可操纵</div>
+        <div id="death-scoreboard" class="round-scoreboard"></div>
+        <div class="result-actions">
+          <button id="btn-respawn" class="btn active" type="button">重新开始 [R]</button>
+          <button id="btn-death-menu" class="btn secondary" type="button">返回主菜单</button>
+        </div>
+      </div>
+
+      <!-- Victory Banner -->
+      <div id="victory-banner" class="result-banner victory">
+        <div id="victory-title" class="result-title">胜利！VICTORY</div>
+        <div id="victory-sub" class="result-sub">你已击败 AI 术士，赢得本局胜利</div>
+        <div class="victory-stats">
+          <div><span>对局耗时</span><strong id="vic-time">0.0s</strong></div>
+          <div><span>命中次数</span><strong id="vic-hits">0</strong></div>
+          <div><span>反制 / 对撞</span><strong id="vic-special">0 / 0</strong></div>
+        </div>
+        <div id="victory-scoreboard" class="round-scoreboard"></div>
+        <div class="result-actions">
+          <button id="btn-victory-replay" class="btn active" type="button">再来一局 [R]</button>
+          <button id="btn-victory-menu" class="btn secondary" type="button">返回主菜单</button>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div id="hp-panel" class="panel hp-panel">
+          <span class="hp-label">HP</span>
+          <div class="hp-track">
+            <div class="hp-fill" id="hp-fill"></div>
+          </div>
+          <span class="hp-text" id="hp-text">100 / 100</span>
+        </div>
+
+        <!-- Dynamically populated 5-slot skill bar (Fireball + 4 locked loadout skills) -->
+        <div id="skill-bar" class="panel skill-bar"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

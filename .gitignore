@@ -1,0 +1,16 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.local
+
+# Local model backups & large raw sources
+public/models/*.pre-upgrade-backup.glb
+*.blend
+*.blend1
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

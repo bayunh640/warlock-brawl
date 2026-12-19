@@ -1,0 +1,521 @@
+{
+  "low": {
+    "difficulty": "low",
+    "numMatches": 1000,
+    "avgMatchSec": 51.495383333331674,
+    "wallMs": 16056.0876,
+    "rows": [
+      {
+        "id": "ice_armor",
+        "name": "冰甲术",
+        "school": "frost",
+        "picks": 1051,
+        "wins": 314,
+        "winRate": 29.87630827783064,
+        "top2Rate": 54.709800190294956,
+        "avgRank": 2.3539486203615603,
+        "avgDmg": 90.51059150015847
+      },
+      {
+        "id": "death_coil",
+        "name": "死亡缠绕",
+        "school": "death",
+        "picks": 1098,
+        "wins": 319,
+        "winRate": 29.0528233151184,
+        "top2Rate": 54.644808743169406,
+        "avgRank": 2.387978142076503,
+        "avgDmg": 92.825716454159
+      },
+      {
+        "id": "reflect",
+        "name": "法术反制",
+        "school": "guard",
+        "picks": 1081,
+        "wins": 301,
+        "winRate": 27.84458834412581,
+        "top2Rate": 54.20906567992599,
+        "avgRank": 2.4033302497687328,
+        "avgDmg": 94.62429386370638
+      },
+      {
+        "id": "ricochet",
+        "name": "折射弹",
+        "school": "arcane",
+        "picks": 1139,
+        "wins": 309,
+        "winRate": 27.12906057945566,
+        "top2Rate": 52.76558384547849,
+        "avgRank": 2.4354697102721685,
+        "avgDmg": 95.95627889961958
+      },
+      {
+        "id": "meteor",
+        "name": "陨石术",
+        "school": "fire",
+        "picks": 1009,
+        "wins": 270,
+        "winRate": 26.7591674925669,
+        "top2Rate": 51.635282457879086,
+        "avgRank": 2.4469772051536176,
+        "avgDmg": 100.81893293690119
+      },
+      {
+        "id": "giant_fireball",
+        "name": "大火球",
+        "school": "fire",
+        "picks": 1071,
+        "wins": 282,
+        "winRate": 26.330532212885156,
+        "top2Rate": 51.07376283846872,
+        "avgRank": 2.4761904761904763,
+        "avgDmg": 93.46489262371605
+      },
+      {
+        "id": "ice_bolt",
+        "name": "冰球术",
+        "school": "frost",
+        "picks": 1079,
+        "wins": 282,
+        "winRate": 26.135310472659874,
+        "top2Rate": 50.69508804448564,
+        "avgRank": 2.484708063021316,
+        "avgDmg": 93.36609514983017
+      },
+      {
+        "id": "raise_skeleton",
+        "name": "唤尸术",
+        "school": "death",
+        "picks": 1034,
+        "wins": 270,
+        "winRate": 26.11218568665377,
+        "top2Rate": 50.67698259187621,
+        "avgRank": 2.473887814313346,
+        "avgDmg": 94.99360090264338
+      },
+      {
+        "id": "blackhole",
+        "name": "奥术坍缩(新)",
+        "school": "arcane",
+        "picks": 1039,
+        "wins": 266,
+        "winRate": 25.601539942252167,
+        "top2Rate": 49.278152069297406,
+        "avgRank": 2.502406159769009,
+        "avgDmg": 95.69390279114522
+      },
+      {
+        "id": "barrage",
+        "name": "火球连发",
+        "school": "fire",
+        "picks": 1126,
+        "wins": 276,
+        "winRate": 24.51154529307282,
+        "top2Rate": 50,
+        "avgRank": 2.5071047957371224,
+        "avgDmg": 86.96831409117814
+      },
+      {
+        "id": "swap",
+        "name": "移形换位",
+        "school": "guard",
+        "picks": 1018,
+        "wins": 227,
+        "winRate": 22.29862475442043,
+        "top2Rate": 47.151277013752456,
+        "avgRank": 2.5825147347740667,
+        "avgDmg": 91.34737884741318
+      },
+      {
+        "id": "crypt_swarm",
+        "name": "地穴虫群",
+        "school": "death",
+        "picks": 1056,
+        "wins": 230,
+        "winRate": 21.78030303030303,
+        "top2Rate": 46.21212121212121,
+        "avgRank": 2.589962121212121,
+        "avgDmg": 88.88400410353532
+      },
+      {
+        "id": "homing",
+        "name": "追踪弹",
+        "school": "arcane",
+        "picks": 1044,
+        "wins": 227,
+        "winRate": 21.743295019157088,
+        "top2Rate": 46.64750957854406,
+        "avgRank": 2.592911877394636,
+        "avgDmg": 84.74084610472538
+      },
+      {
+        "id": "blink",
+        "name": "闪现",
+        "school": "guard",
+        "picks": 1082,
+        "wins": 216,
+        "winRate": 19.963031423290204,
+        "top2Rate": 45.00924214417745,
+        "avgRank": 2.6275415896487986,
+        "avgDmg": 84.05942390634625
+      },
+      {
+        "id": "blizzard",
+        "name": "暴风雪",
+        "school": "frost",
+        "picks": 1073,
+        "wins": 211,
+        "winRate": 19.664492078285182,
+        "top2Rate": 44.920782851817336,
+        "avgRank": 2.6421248835041937,
+        "avgDmg": 89.82618049083567
+      }
+    ]
+  },
+  "medium": {
+    "difficulty": "medium",
+    "numMatches": 1000,
+    "avgMatchSec": 77.67811666666347,
+    "wallMs": 26728.585799999997,
+    "rows": [
+      {
+        "id": "ice_armor",
+        "name": "冰甲术",
+        "school": "frost",
+        "picks": 1069,
+        "wins": 298,
+        "winRate": 27.876520112254443,
+        "top2Rate": 53.13376987839102,
+        "avgRank": 2.4125350795135643,
+        "avgDmg": 77.88661079929318
+      },
+      {
+        "id": "crypt_swarm",
+        "name": "地穴虫群",
+        "school": "death",
+        "picks": 1025,
+        "wins": 273,
+        "winRate": 26.634146341463417,
+        "top2Rate": 50.24390243902439,
+        "avgRank": 2.48,
+        "avgDmg": 93.00411707317079
+      },
+      {
+        "id": "death_coil",
+        "name": "死亡缠绕",
+        "school": "death",
+        "picks": 1084,
+        "wins": 288,
+        "winRate": 26.56826568265683,
+        "top2Rate": 53.50553505535055,
+        "avgRank": 2.4363468634686347,
+        "avgDmg": 79.1768429684296
+      },
+      {
+        "id": "barrage",
+        "name": "火球连发",
+        "school": "fire",
+        "picks": 1106,
+        "wins": 290,
+        "winRate": 26.220614828209765,
+        "top2Rate": 49.819168173598555,
+        "avgRank": 2.5009041591320074,
+        "avgDmg": 78.34648809523813
+      },
+      {
+        "id": "reflect",
+        "name": "法术反制",
+        "school": "guard",
+        "picks": 1098,
+        "wins": 287,
+        "winRate": 26.138433515482696,
+        "top2Rate": 52.18579234972678,
+        "avgRank": 2.447176684881603,
+        "avgDmg": 79.22721589759153
+      },
+      {
+        "id": "blackhole",
+        "name": "奥术坍缩(新)",
+        "school": "arcane",
+        "picks": 1060,
+        "wins": 275,
+        "winRate": 25.943396226415093,
+        "top2Rate": 49.905660377358494,
+        "avgRank": 2.489622641509434,
+        "avgDmg": 91.30883307127877
+      },
+      {
+        "id": "meteor",
+        "name": "陨石术",
+        "school": "fire",
+        "picks": 1067,
+        "wins": 270,
+        "winRate": 25.30459231490159,
+        "top2Rate": 49.48453608247423,
+        "avgRank": 2.492970946579194,
+        "avgDmg": 85.49205092158691
+      },
+      {
+        "id": "ice_bolt",
+        "name": "冰球术",
+        "school": "frost",
+        "picks": 1055,
+        "wins": 266,
+        "winRate": 25.213270142180093,
+        "top2Rate": 48.72037914691943,
+        "avgRank": 2.513744075829384,
+        "avgDmg": 81.55141864139017
+      },
+      {
+        "id": "ricochet",
+        "name": "折射弹",
+        "school": "arcane",
+        "picks": 1083,
+        "wins": 271,
+        "winRate": 25.023084025854107,
+        "top2Rate": 51.52354570637119,
+        "avgRank": 2.479224376731302,
+        "avgDmg": 77.99669052015997
+      },
+      {
+        "id": "giant_fireball",
+        "name": "大火球",
+        "school": "fire",
+        "picks": 984,
+        "wins": 243,
+        "winRate": 24.695121951219512,
+        "top2Rate": 50.609756097560975,
+        "avgRank": 2.5010162601626016,
+        "avgDmg": 85.6715667344172
+      },
+      {
+        "id": "homing",
+        "name": "追踪弹",
+        "school": "arcane",
+        "picks": 1063,
+        "wins": 255,
+        "winRate": 23.98871119473189,
+        "top2Rate": 49.1063029162747,
+        "avgRank": 2.525870178739417,
+        "avgDmg": 79.79233301975539
+      },
+      {
+        "id": "swap",
+        "name": "移形换位",
+        "school": "guard",
+        "picks": 1034,
+        "wins": 246,
+        "winRate": 23.791102514506772,
+        "top2Rate": 49.61315280464217,
+        "avgRank": 2.528046421663443,
+        "avgDmg": 86.76009214485275
+      },
+      {
+        "id": "blink",
+        "name": "闪现",
+        "school": "guard",
+        "picks": 1078,
+        "wins": 245,
+        "winRate": 22.727272727272727,
+        "top2Rate": 47.49536178107607,
+        "avgRank": 2.565862708719852,
+        "avgDmg": 74.84878633271487
+      },
+      {
+        "id": "raise_skeleton",
+        "name": "唤尸术",
+        "school": "death",
+        "picks": 1099,
+        "wins": 248,
+        "winRate": 22.56596906278435,
+        "top2Rate": 45.85987261146497,
+        "avgRank": 2.5832575068243857,
+        "avgDmg": 76.62930441815786
+      },
+      {
+        "id": "blizzard",
+        "name": "暴风雪",
+        "school": "frost",
+        "picks": 1095,
+        "wins": 245,
+        "winRate": 22.37442922374429,
+        "top2Rate": 48.858447488584474,
+        "avgRank": 2.5424657534246577,
+        "avgDmg": 85.20486605783861
+      }
+    ]
+  },
+  "high": {
+    "difficulty": "high",
+    "numMatches": 1000,
+    "avgMatchSec": 83.78583333332982,
+    "wallMs": 26967.4792,
+    "rows": [
+      {
+        "id": "crypt_swarm",
+        "name": "地穴虫群",
+        "school": "death",
+        "picks": 1022,
+        "wins": 313,
+        "winRate": 30.626223091976517,
+        "top2Rate": 55.088062622309195,
+        "avgRank": 2.3737769080234834,
+        "avgDmg": 96.43822869101989
+      },
+      {
+        "id": "barrage",
+        "name": "火球连发",
+        "school": "fire",
+        "picks": 1119,
+        "wins": 320,
+        "winRate": 28.596961572832885,
+        "top2Rate": 50.580875781948166,
+        "avgRank": 2.455764075067024,
+        "avgDmg": 79.8901191540066
+      },
+      {
+        "id": "ice_armor",
+        "name": "冰甲术",
+        "school": "frost",
+        "picks": 1078,
+        "wins": 305,
+        "winRate": 28.29313543599258,
+        "top2Rate": 51.20593692022264,
+        "avgRank": 2.4545454545454546,
+        "avgDmg": 75.56118970315397
+      },
+      {
+        "id": "swap",
+        "name": "移形换位",
+        "school": "guard",
+        "picks": 1056,
+        "wins": 285,
+        "winRate": 26.988636363636363,
+        "top2Rate": 56.72348484848485,
+        "avgRank": 2.358901515151515,
+        "avgDmg": 88.09073337542094
+      },
+      {
+        "id": "homing",
+        "name": "追踪弹",
+        "school": "arcane",
+        "picks": 1087,
+        "wins": 277,
+        "winRate": 25.48298068077277,
+        "top2Rate": 50.873965041398336,
+        "avgRank": 2.4710211591536337,
+        "avgDmg": 82.21265434938155
+      },
+      {
+        "id": "blackhole",
+        "name": "奥术坍缩(新)",
+        "school": "arcane",
+        "picks": 1068,
+        "wins": 272,
+        "winRate": 25.468164794007492,
+        "top2Rate": 51.21722846441947,
+        "avgRank": 2.4756554307116105,
+        "avgDmg": 86.94544475655428
+      },
+      {
+        "id": "reflect",
+        "name": "法术反制",
+        "school": "guard",
+        "picks": 1072,
+        "wins": 272,
+        "winRate": 25.37313432835821,
+        "top2Rate": 50.093283582089555,
+        "avgRank": 2.5046641791044775,
+        "avgDmg": 77.98029721185738
+      },
+      {
+        "id": "meteor",
+        "name": "陨石术",
+        "school": "fire",
+        "picks": 1071,
+        "wins": 270,
+        "winRate": 25.210084033613445,
+        "top2Rate": 50.700280112044815,
+        "avgRank": 2.4705882352941178,
+        "avgDmg": 83.48785351177517
+      },
+      {
+        "id": "ricochet",
+        "name": "折射弹",
+        "school": "arcane",
+        "picks": 1050,
+        "wins": 255,
+        "winRate": 24.285714285714285,
+        "top2Rate": 48.66666666666667,
+        "avgRank": 2.5438095238095237,
+        "avgDmg": 77.9124452380953
+      },
+      {
+        "id": "giant_fireball",
+        "name": "大火球",
+        "school": "fire",
+        "picks": 1085,
+        "wins": 256,
+        "winRate": 23.59447004608295,
+        "top2Rate": 49.76958525345622,
+        "avgRank": 2.529032258064516,
+        "avgDmg": 82.75757578084998
+      },
+      {
+        "id": "ice_bolt",
+        "name": "冰球术",
+        "school": "frost",
+        "picks": 1040,
+        "wins": 242,
+        "winRate": 23.26923076923077,
+        "top2Rate": 48.55769230769231,
+        "avgRank": 2.5548076923076923,
+        "avgDmg": 79.58747756410254
+      },
+      {
+        "id": "death_coil",
+        "name": "死亡缠绕",
+        "school": "death",
+        "picks": 1086,
+        "wins": 252,
+        "winRate": 23.204419889502763,
+        "top2Rate": 48.61878453038674,
+        "avgRank": 2.5313075506445673,
+        "avgDmg": 74.59728591160217
+      },
+      {
+        "id": "blizzard",
+        "name": "暴风雪",
+        "school": "frost",
+        "picks": 1055,
+        "wins": 243,
+        "winRate": 23.033175355450236,
+        "top2Rate": 50.04739336492891,
+        "avgRank": 2.4976303317535544,
+        "avgDmg": 86.4715955766193
+      },
+      {
+        "id": "raise_skeleton",
+        "name": "唤尸术",
+        "school": "death",
+        "picks": 1052,
+        "wins": 234,
+        "winRate": 22.24334600760456,
+        "top2Rate": 45.72243346007605,
+        "avgRank": 2.590304182509506,
+        "avgDmg": 77.0796786544148
+      },
+      {
+        "id": "blink",
+        "name": "闪现",
+        "school": "guard",
+        "picks": 1059,
+        "wins": 204,
+        "winRate": 19.263456090651555,
+        "top2Rate": 42.20963172804532,
+        "avgRank": 2.688385269121813,
+        "avgDmg": 70.4143893610324
+      }
+    ]
+  }
+}

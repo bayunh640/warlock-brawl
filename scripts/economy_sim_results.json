@@ -1,0 +1,304 @@
+{
+  "tournaments": 500,
+  "skillRows": [
+    {
+      "id": "blink",
+      "name": "闪现",
+      "cost": 8,
+      "picks": 588,
+      "winRate": 30.272108843537417,
+      "top2Rate": 56.12244897959183,
+      "avgPts": 11.273809523809524,
+      "avgLv": 2.4693877551020407,
+      "r1Picks": 165,
+      "r1WinRate": 29.6969696969697
+    },
+    {
+      "id": "reflect",
+      "name": "法术反制",
+      "cost": 10,
+      "picks": 504,
+      "winRate": 29.166666666666668,
+      "top2Rate": 55.952380952380956,
+      "avgPts": 11.222222222222221,
+      "avgLv": 2.3988095238095237,
+      "r1Picks": 129,
+      "r1WinRate": 27.906976744186046
+    },
+    {
+      "id": "crypt_swarm",
+      "name": "地穴虫群",
+      "cost": 11,
+      "picks": 508,
+      "winRate": 27.755905511811026,
+      "top2Rate": 52.55905511811023,
+      "avgPts": 10.692913385826772,
+      "avgLv": 2.405511811023622,
+      "r1Picks": 100,
+      "r1WinRate": 24
+    },
+    {
+      "id": "ice_armor",
+      "name": "冰甲术",
+      "cost": 10,
+      "picks": 560,
+      "winRate": 27.142857142857142,
+      "top2Rate": 52.67857142857143,
+      "avgPts": 10.794642857142858,
+      "avgLv": 2.4339285714285714,
+      "r1Picks": 149,
+      "r1WinRate": 31.543624161073826
+    },
+    {
+      "id": "blizzard",
+      "name": "暴风雪",
+      "cost": 8,
+      "picks": 569,
+      "winRate": 26.36203866432337,
+      "top2Rate": 52.3725834797891,
+      "avgPts": 10.576449912126538,
+      "avgLv": 2.3919156414762743,
+      "r1Picks": 128,
+      "r1WinRate": 25
+    },
+    {
+      "id": "meteor",
+      "name": "陨石术",
+      "cost": 9,
+      "picks": 559,
+      "winRate": 26.29695885509839,
+      "top2Rate": 51.162790697674424,
+      "avgPts": 10.602862254025045,
+      "avgLv": 2.415026833631485,
+      "r1Picks": 128,
+      "r1WinRate": 26.5625
+    },
+    {
+      "id": "ricochet",
+      "name": "折射弹",
+      "cost": 10,
+      "picks": 511,
+      "winRate": 25.83170254403131,
+      "top2Rate": 49.706457925636,
+      "avgPts": 10.590998043052837,
+      "avgLv": 2.416829745596869,
+      "r1Picks": 121,
+      "r1WinRate": 25.6198347107438
+    },
+    {
+      "id": "homing",
+      "name": "追踪弹",
+      "cost": 12,
+      "picks": 528,
+      "winRate": 25.757575757575758,
+      "top2Rate": 52.65151515151515,
+      "avgPts": 10.734848484848484,
+      "avgLv": 2.4393939393939394,
+      "r1Picks": 127,
+      "r1WinRate": 25.984251968503933
+    },
+    {
+      "id": "barrage",
+      "name": "火球连发",
+      "cost": 11,
+      "picks": 519,
+      "winRate": 25.240847784200387,
+      "top2Rate": 48.16955684007707,
+      "avgPts": 10.483622350674374,
+      "avgLv": 2.4161849710982657,
+      "r1Picks": 146,
+      "r1WinRate": 23.28767123287671
+    },
+    {
+      "id": "giant_fireball",
+      "name": "大火球",
+      "cost": 10,
+      "picks": 543,
+      "winRate": 24.861878453038674,
+      "top2Rate": 51.19705340699816,
+      "avgPts": 10.535911602209945,
+      "avgLv": 2.43646408839779,
+      "r1Picks": 134,
+      "r1WinRate": 23.134328358208954
+    },
+    {
+      "id": "raise_skeleton",
+      "name": "唤尸术",
+      "cost": 10,
+      "picks": 543,
+      "winRate": 24.861878453038674,
+      "top2Rate": 48.80294659300184,
+      "avgPts": 10.480662983425415,
+      "avgLv": 2.4419889502762433,
+      "r1Picks": 141,
+      "r1WinRate": 29.78723404255319
+    },
+    {
+      "id": "death_coil",
+      "name": "死亡缠绕",
+      "cost": 9,
+      "picks": 545,
+      "winRate": 24.036697247706424,
+      "top2Rate": 49.54128440366973,
+      "avgPts": 10.422018348623853,
+      "avgLv": 2.4880733944954128,
+      "r1Picks": 143,
+      "r1WinRate": 26.573426573426573
+    },
+    {
+      "id": "arcane_collapse",
+      "name": "奥术坍缩",
+      "cost": 9,
+      "picks": 545,
+      "winRate": 23.486238532110093,
+      "top2Rate": 49.357798165137616,
+      "avgPts": 10.267889908256882,
+      "avgLv": 2.4807339449541286,
+      "r1Picks": 132,
+      "r1WinRate": 25.757575757575758
+    },
+    {
+      "id": "ice_bolt",
+      "name": "冰锥术",
+      "cost": 11,
+      "picks": 486,
+      "winRate": 22.22222222222222,
+      "top2Rate": 48.148148148148145,
+      "avgPts": 10.452674897119342,
+      "avgLv": 2.425925925925926,
+      "r1Picks": 120,
+      "r1WinRate": 21.666666666666668
+    },
+    {
+      "id": "swap",
+      "name": "移形换位",
+      "cost": 10,
+      "picks": 492,
+      "winRate": 9.959349593495935,
+      "top2Rate": 29.268292682926827,
+      "avgPts": 8.138211382113822,
+      "avgLv": 2.3902439024390243,
+      "r1Picks": 137,
+      "r1WinRate": 6.569343065693431
+    }
+  ],
+  "itemRows": [
+    {
+      "id": "mirror_emblem",
+      "name": "镜面屏障徽章",
+      "cost": 13,
+      "picks": 249,
+      "winRate": 40.963855421686745,
+      "top2Rate": 67.8714859437751,
+      "avgPts": 12.546184738955823
+    },
+    {
+      "id": "vital_core",
+      "name": "生命晶核",
+      "cost": 11,
+      "picks": 328,
+      "winRate": 36.58536585365854,
+      "top2Rate": 66.76829268292683,
+      "avgPts": 12.567073170731707
+    },
+    {
+      "id": "arcane_watch",
+      "name": "奥术怀表",
+      "cost": 12,
+      "picks": 259,
+      "winRate": 32.818532818532816,
+      "top2Rate": 59.84555984555985,
+      "avgPts": 11.733590733590734
+    },
+    {
+      "id": "molten_cloak",
+      "name": "熔火斗篷",
+      "cost": 7,
+      "picks": 885,
+      "winRate": 30.16949152542373,
+      "top2Rate": 56.045197740113,
+      "avgPts": 11.033898305084746
+    },
+    {
+      "id": "swift_boots",
+      "name": "疾风法靴",
+      "cost": 8,
+      "picks": 509,
+      "winRate": 29.862475442043223,
+      "top2Rate": 57.760314341846765,
+      "avgPts": 11.237721021611002
+    },
+    {
+      "id": "stone_greaves",
+      "name": "磐石重靴",
+      "cost": 7,
+      "picks": 855,
+      "winRate": 27.251461988304094,
+      "top2Rate": 50.877192982456144,
+      "avgPts": 10.650292397660818
+    },
+    {
+      "id": "siphon_amulet",
+      "name": "吸能护符",
+      "cost": 10,
+      "picks": 380,
+      "winRate": 27.105263157894736,
+      "top2Rate": 58.42105263157895,
+      "avgPts": 11.302631578947368
+    },
+    {
+      "id": "impact_ring",
+      "name": "冲击增幅戒",
+      "cost": 9,
+      "picks": 388,
+      "winRate": 26.288659793814436,
+      "top2Rate": 52.31958762886598,
+      "avgPts": 10.765463917525773
+    }
+  ],
+  "consStats": {
+    "none": {
+      "rounds": 7351,
+      "roundWins": 1794,
+      "roundTop2": 3609
+    },
+    "lava_walker": {
+      "rounds": 1645,
+      "roundWins": 494,
+      "roundTop2": 932
+    },
+    "emergency_potion": {
+      "rounds": 1283,
+      "roundWins": 334,
+      "roundTop2": 647
+    },
+    "volatile_oil": {
+      "rounds": 1721,
+      "roundWins": 378,
+      "roundTop2": 812
+    }
+  },
+  "archStats": {
+    "wide_skills": {
+      "picks": 660,
+      "wins": 158,
+      "top2": 314,
+      "pointsSum": 6687,
+      "lvSum": 0
+    },
+    "tall_upgrades": {
+      "picks": 660,
+      "wins": 121,
+      "top2": 268,
+      "pointsSum": 6301,
+      "lvSum": 0
+    },
+    "item_tempo": {
+      "picks": 680,
+      "wins": 221,
+      "top2": 418,
+      "pointsSum": 8012,
+      "lvSum": 0
+    }
+  }
+}
