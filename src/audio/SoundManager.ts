@@ -219,6 +219,14 @@ export class SoundManager {
     this.playNoise(ctx, 1400, 480, now, 0.34, 0.18, 'bandpass', 2.2);
   }
 
+  public playShrinkWarning(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.playTone(ctx, 'triangle', 660, 520, now, 0.14, 0.12);
+    this.playTone(ctx, 'triangle', 880, 660, now + 0.18, 0.16, 0.12);
+  }
+
   public playVictory(): void {
     const ctx = this.readyContext();
     if (!ctx) return;

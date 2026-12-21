@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { COMBAT, PHYSICS, VISUALS } from '../config/constants.ts';
 import {
   ECONOMY,
@@ -8,11 +6,8 @@ import {
   type DerivedCombatModifiers,
 } from '../config/economy.ts';
 import type { PhysicsBody } from '../core/Physics.ts';
-import {
-  buildWizardModel,
-  type CastAnimStyle,
-  type WizardColorPalette,
-} from './models/WizardModelBuilder.ts';
+import type { SimWizardState } from '../core/MatchSimulation.ts';
+import type { CastAnimStyle, WizardColorPalette } from './models/WizardModelBuilder.ts';
 import {
   buildVoxelWizardModel,
   resolveVoxelArchetype,
@@ -193,6 +188,7 @@ function loadGltfTemplate(url: string): Promise<LoadedGltfTemplate | null> {
         return null;
       }
       const buffer = await response.arrayBuffer();
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
       const loader = new GLTFLoader();
       const gltf = await loader.parseAsync(buffer, '');
 
@@ -266,12 +262,11 @@ export class Wizard implements PhysicsBody {
   public lavaDamageMult = 1.0;
   public outgoingKbMult = 1.0;
   public siphonHeal = 0;
-  public siphonDotCooldown = 0;
-  public lavaWalkerReady = false;
-  public lavaImmunityTimer = 0;
-  public emergencyPotionReady = false;
-  public emergencyPotionTriggeredFlag = false;
-  public volatileOilCharges = 0;
+  public siphonCooldown = 0;
+  public consumableReady: ConsumableId | null = null;
+  public frenzyScrollTimer = 0;
+  public flamewalkTimer = 0;
+  public flashScrollTimer = 0;
   public lastKnockedById: string | null = null;
   public lastKnockedTimer = 0;
 
@@ -420,15 +415,6 @@ export class Wizard implements PhysicsBody {
       }
     }
     this.hp = Math.max(0, this.hp - remaining);
-    if (
-      this.hp > 0 &&
-      this.emergencyPotionReady &&
-      this.hp / this.maxHp < ECONOMY.EMERGENCY_POTION_THRESHOLD
-    ) {
-      this.emergencyPotionReady = false;
-      this.emergencyPotionTriggeredFlag = true;
-      this.hp = Math.min(this.maxHp, this.hp + ECONOMY.EMERGENCY_POTION_HEAL);
-    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.alive = false;
@@ -494,7 +480,7 @@ export class Wizard implements PhysicsBody {
     this.lavaDamageMult = mods?.lavaDamageMult ?? 1.0;
     this.outgoingKbMult = mods?.outgoingKbMult ?? 1.0;
     this.siphonHeal = mods?.siphonHeal ?? 0;
-    this.siphonDotCooldown = 0;
+    this.siphonCooldown = 0;
     this.maxHp = mods?.maxHp ?? COMBAT.WIZARD_MAX_HP;
     this.hp = this.maxHp;
 
@@ -506,11 +492,10 @@ export class Wizard implements PhysicsBody {
       this.shieldTimer = 0;
     }
 
-    this.lavaWalkerReady = consumable === 'lava_walker';
-    this.lavaImmunityTimer = 0;
-    this.emergencyPotionReady = consumable === 'emergency_potion';
-    this.emergencyPotionTriggeredFlag = false;
-    this.volatileOilCharges = consumable === 'volatile_oil' ? ECONOMY.VOLATILE_OIL_CHARGES : 0;
+    this.consumableReady = consumable;
+    this.frenzyScrollTimer = 0;
+    this.flamewalkTimer = 0;
+    this.flashScrollTimer = 0;
     this.lastKnockedById = null;
     this.lastKnockedTimer = 0;
     this.lastRenderedHp = -1;
@@ -523,10 +508,59 @@ export class Wizard implements PhysicsBody {
     this.lastKnockedTimer = ECONOMY.LAVA_EXECUTION_WINDOW_SEC;
   }
 
-  public consumeEmergencyPotionTriggered(): boolean {
-    if (!this.emergencyPotionTriggeredFlag) return false;
-    this.emergencyPotionTriggeredFlag = false;
-    return true;
+  /**
+   * Synchronizes visual/HUD state from headless MatchSimulation without mutating sim physics.
+   */
+  public syncFromSimState(sim: SimWizardState): void {
+    const statusChanged =
+      this.hp !== sim.hp ||
+      this.maxHp !== sim.maxHp ||
+      this.alive !== sim.alive ||
+      this.shieldHp !== sim.shieldHp ||
+      this.shieldTimer !== sim.shieldTimer;
+
+    this.position.copy(sim.position);
+    this.prevPosition.copy(sim.prevPosition);
+    this.inputVelocity.copy(sim.inputVelocity);
+    this.knockbackVelocity.copy(sim.knockbackVelocity);
+    this.finalVelocity.copy(sim.finalVelocity);
+    this.facingAngle = sim.facingAngle;
+
+    this.hp = sim.hp;
+    this.maxHp = sim.maxHp;
+    this.alive = sim.alive;
+    this.inDangerZone = sim.inDangerZone;
+
+    this.isKnockedBack = sim.isKnockedBack;
+    this.slowTimer = sim.slowTimer;
+    this.invulnTimer = sim.invulnTimer;
+    this.blinkHasteTimer = sim.blinkHasteTimer;
+    this.shieldHp = sim.shieldHp;
+    this.shieldTimer = sim.shieldTimer;
+    this.onIce = sim.onIce;
+    this.inQuicksand = sim.inQuicksand;
+    this.inBlackHole = sim.inBlackHole;
+    this.blackHoleSlow = sim.blackHoleSlow;
+    this.inBlizzard = sim.inBlizzard;
+    this.blizzardSlow = sim.blizzardSlow;
+    this.iceArmorTimer = sim.iceArmorTimer;
+    this.reflectShieldTimer = sim.reflectShieldTimer;
+    this.chillStacks = sim.chillStacks;
+    this.chillTimer = sim.chillTimer;
+    this.portalCooldown = sim.portalCooldown;
+
+    this.consumableReady = sim.consumableReady;
+    this.frenzyScrollTimer = sim.frenzyScrollTimer;
+    this.flamewalkTimer = sim.flamewalkTimer;
+    this.flashScrollTimer = sim.flashScrollTimer;
+    this.siphonCooldown = sim.siphonCooldown;
+
+    if (!this.alive) {
+      this.chargeProgress = 0;
+    }
+    if (statusChanged) {
+      this.redrawOverheadStatusBar();
+    }
   }
 
   public resetToSpawn(): void {
@@ -653,8 +687,7 @@ export class Wizard implements PhysicsBody {
     this.modelRig = null;
 
     if (style === 'legacy') {
-      this.buildProceduralModel(this.palette);
-      if (notifySync) this.onModelLoaded?.();
+      void this.loadLegacyProceduralModel(this.palette, version, notifySync);
       return;
     }
 
@@ -754,11 +787,17 @@ export class Wizard implements PhysicsBody {
         this.chillStacks = 0;
       }
     }
-    if (this.siphonDotCooldown > 0) {
-      this.siphonDotCooldown = Math.max(0, this.siphonDotCooldown - dt);
+    if (this.siphonCooldown > 0) {
+      this.siphonCooldown = Math.max(0, this.siphonCooldown - dt);
     }
-    if (this.lavaImmunityTimer > 0) {
-      this.lavaImmunityTimer = Math.max(0, this.lavaImmunityTimer - dt);
+    if (this.frenzyScrollTimer > 0) {
+      this.frenzyScrollTimer = Math.max(0, this.frenzyScrollTimer - dt);
+    }
+    if (this.flamewalkTimer > 0) {
+      this.flamewalkTimer = Math.max(0, this.flamewalkTimer - dt);
+    }
+    if (this.flashScrollTimer > 0) {
+      this.flashScrollTimer = Math.max(0, this.flashScrollTimer - dt);
     }
     if (this.lastKnockedTimer > 0) {
       this.lastKnockedTimer = Math.max(0, this.lastKnockedTimer - dt);
@@ -1199,8 +1238,17 @@ export class Wizard implements PhysicsBody {
     this.modelTriangles = model.triangleCount;
   }
 
-  private buildProceduralModel(palette: WizardColorPalette): void {
+  private async loadLegacyProceduralModel(
+    palette: WizardColorPalette,
+    version: number,
+    notifySync: boolean,
+  ): Promise<void> {
+    const { buildWizardModel } = await import('./models/WizardModelBuilder.ts');
+    if (version !== this.modelLoadVersion) return;
     const model = buildWizardModel(palette, this.role);
+    this.bodyContainer.clear();
+    this.flashMaterials.length = 0;
+    this.baseMaterialColors.length = 0;
     this.bodyContainer.add(model.group);
     for (let i = 0; i < model.flashMaterials.length; i++) {
       this.flashMaterials.push(model.flashMaterials[i]);
@@ -1210,6 +1258,7 @@ export class Wizard implements PhysicsBody {
     this.staffCrystalMat = model.staffCrystalMat;
     this.modelRig = model.animParts;
     this.modelTriangles = model.triangleCount;
+    if (notifySync) this.onModelLoaded?.();
   }
 
   /** Blink haste feedback: swirling wind arcs at the feet + speed streaks trailing behind. */
@@ -1635,7 +1684,10 @@ export class Wizard implements PhysicsBody {
   }
 
   private async tryLoadGltfModel(url: string, version: number): Promise<void> {
-    const template = await loadGltfTemplate(url);
+    const [template, SkeletonUtils] = await Promise.all([
+      loadGltfTemplate(url),
+      import('three/examples/jsm/utils/SkeletonUtils.js'),
+    ]);
     if (!template || version !== this.modelLoadVersion) return;
 
     const model = SkeletonUtils.clone(template.scene) as THREE.Group;

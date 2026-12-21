@@ -14,9 +14,10 @@ export class InputManager {
   private gameActive = false;
   private hasPointerMoved = false;
 
-  // 5 skill slots trigger queue (slot0..slot4)
+  // 5 skill slots trigger queue (slot0..slot4) + 1 active consumable scroll slot
   private readonly slotPressed = [false, false, false, false, false];
   private readonly slotTriggered = [false, false, false, false, false];
+  private consumableTriggered = false;
 
   private resetRequested = false;
   private volleyTestRequested = false;
@@ -55,6 +56,7 @@ export class InputManager {
       this.slotPressed[i] = false;
       this.slotTriggered[i] = false;
     }
+    this.consumableTriggered = false;
     this.resetRequested = false;
     this.volleyTestRequested = false;
     this.forceShrinkRequested = false;
@@ -103,6 +105,12 @@ export class InputManager {
     }
     if (!this.slotTriggered[slotIndex]) return false;
     this.slotTriggered[slotIndex] = false;
+    return true;
+  }
+
+  public consumeConsumableTrigger(): boolean {
+    if (!this.gameActive || !this.consumableTriggered) return false;
+    this.consumableTriggered = false;
     return true;
   }
 
@@ -158,6 +166,10 @@ export class InputManager {
           this.slotTriggered[i] = true;
         }
       }
+    }
+
+    if (!isRepeat && code === this.keybinds.consumable) {
+      this.consumableTriggered = true;
     }
 
     if (!isRepeat) {

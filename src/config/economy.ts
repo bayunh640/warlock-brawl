@@ -19,7 +19,11 @@ export type PassiveItemId =
   | 'impact_ring'
   | 'mirror_emblem';
 
-export type ConsumableId = 'lava_walker' | 'emergency_potion' | 'volatile_oil';
+export type ConsumableId =
+  | 'frenzy_scroll'
+  | 'flamewalk_scroll'
+  | 'flash_scroll'
+  | 'mirror_scroll';
 
 export interface PassiveItemDefinition {
   id: PassiveItemId;
@@ -61,32 +65,41 @@ export const ECONOMY = {
   MAX_SKILL_LEVEL: 3 as SkillLevel,
   SELL_REFUND_RATIO: 0.5,
   MAX_PASSIVE_ITEMS: 3,
+  /** Passive items unlock from Round 3; active scroll consumables unlock from Round 4 */
+  PASSIVE_ITEM_UNLOCK_ROUND: 3,
+  CONSUMABLE_UNLOCK_ROUND: 4,
 
-  // Item tuning constants (rebalanced via 5,000-tournament simulation)
-  SWIFT_BOOTS_SPEED_BONUS: 0.1,
-  SWIFT_BOOTS_ICE_TURN_MULT: 0.8,
-  VITAL_CORE_HP_BONUS: 10,
+  // Item tuning constants (>30% WR items nerfed to 85%, HP/shield floored)
+  SWIFT_BOOTS_SPEED_BONUS: 0.085,
+  SWIFT_BOOTS_ICE_TURN_MULT: 0.83,
+  VITAL_CORE_HP_BONUS: 8,
   STONE_GREAVES_INCOMING_KB_MULT: 0.75,
   STONE_GREAVES_SLOW_DUR_MULT: 0.6,
   MOLTEN_CLOAK_LAVA_DMG_MULT: 0.55,
   SIPHON_AMULET_HEAL: 1.5,
-  SIPHON_AMULET_DOT_CD: 1.5,
-  ARCANE_WATCH_CD_MULT: 0.91,
+  /** Internal cooldown (seconds) shared across all spell-hit heals from Siphon Amulet */
+  SIPHON_AMULET_CD: 4.0,
+  ARCANE_WATCH_CD_MULT: 0.9235,
   IMPACT_RING_OUTGOING_KB_MULT: 1.22,
-  MIRROR_EMBLEM_SHIELD_HP: 8,
+  MIRROR_EMBLEM_SHIELD_HP: 6,
 
-  // Consumable tuning constants
-  LAVA_WALKER_IMMUNITY_SEC: 2.5,
-  EMERGENCY_POTION_THRESHOLD: 0.35,
-  EMERGENCY_POTION_HEAL: 14,
-  VOLATILE_OIL_CHARGES: 4,
-  VOLATILE_OIL_DMG_MULT: 1.3,
+  // Active Scroll Consumable constants (unlocked Round 3+, persisted across rounds if unused)
+  FRENZY_SCROLL_DURATION: 3.0,
+  FRENZY_FIREBALL_COOLDOWN: 0.3,
+  FLAMEWALK_SCROLL_DURATION: 1.6,
+  FLAMEWALK_SPEED_BONUS: 0.35,
+  FLAMEWALK_MAX_HEAL: 16,
+  FLASH_SCROLL_DURATION: 3.0,
+  FLASH_SCROLL_INVULN_SEC: 0.3,
+  MIRROR_SCROLL_MAX_LIFETIME: 15.0,
+  MIRROR_SCROLL_CHARGES: 2,
 } as const;
 
 export const SKILL_UNLOCK_COSTS: Record<ConfigurableSkillId, number> = {
   // Value tier (8-9 G) — lifts lower-WR economy skills & early-round flexibility
-  blink: 8,
   blizzard: 8,
+  swap: 8,
+  blink: 9,
   meteor: 9,
   death_coil: 9,
   arcane_collapse: 9,
@@ -96,7 +109,6 @@ export const SKILL_UNLOCK_COSTS: Record<ConfigurableSkillId, number> = {
   raise_skeleton: 10,
   ricochet: 10,
   reflect: 10,
-  swap: 10,
   // Premium tier (11-12 G) — tempers top economy performers via price
   barrage: 11,
   ice_bolt: 11,
@@ -124,18 +136,18 @@ export const PASSIVE_ITEM_LIST: PassiveItemDefinition[] = [
   {
     id: 'swift_boots',
     name: '疾风法靴',
-    cost: 8,
+    cost: 9,
     icon: '👢',
     tag: '机动',
-    summary: '移速 +10%，冰面转向延迟 -20%',
+    summary: '移速 +8.5%，冰面转向延迟 -17%',
   },
   {
     id: 'vital_core',
     name: '生命晶核',
-    cost: 11,
+    cost: 12,
     icon: '💚',
     tag: '生存',
-    summary: '最大生命值 +10（每回合 110 HP 开局）',
+    summary: '最大生命值 +8（每回合 108 HP 开局）',
   },
   {
     id: 'impact_ring',
@@ -151,7 +163,7 @@ export const PASSIVE_ITEM_LIST: PassiveItemDefinition[] = [
     cost: 10,
     icon: '🔮',
     tag: '续航',
-    summary: '法术命中回复 1.5 HP（持续伤每 1.5s 触发一次）',
+    summary: '法术命中回复 1.5 HP（4s 内置冷却）',
   },
   {
     id: 'arcane_watch',
@@ -159,15 +171,15 @@ export const PASSIVE_ITEM_LIST: PassiveItemDefinition[] = [
     cost: 12,
     icon: '⏱️',
     tag: '冷却',
-    summary: '全局所有技能冷却缩减 9%',
+    summary: '全局所有技能冷却缩减 7.65%',
   },
   {
     id: 'mirror_emblem',
     name: '镜面屏障徽章',
-    cost: 13,
+    cost: 14,
     icon: '✨',
     tag: '开局盾',
-    summary: '每回合开局自带 8 点免击退霸体护盾',
+    summary: '每回合开局自带 6 点免击退霸体护盾',
   },
 ];
 
@@ -177,25 +189,32 @@ export const PASSIVE_ITEM_CATALOG: Record<PassiveItemId, PassiveItemDefinition> 
 
 export const CONSUMABLE_LIST: ConsumableDefinition[] = [
   {
-    id: 'lava_walker',
-    name: '岩浆行者药剂',
-    cost: 3,
-    icon: '🧪',
-    summary: '本回合首次踏入岩浆圈外自动触发 2.5s 岩浆伤害免疫',
+    id: 'flash_scroll',
+    name: '闪光卷轴',
+    cost: 7,
+    icon: '⚡',
+    summary: '主动释放：3s 内抵挡下一次弹道攻击并获得 0.3s 无敌（未使用保留至下回合）',
   },
   {
-    id: 'volatile_oil',
-    name: '爆裂魔油',
-    cost: 3,
+    id: 'frenzy_scroll',
+    name: '狂暴卷轴',
+    cost: 8,
     icon: '🔥',
-    summary: '本回合前 4 次释放的攻击技能伤害 +30%',
+    summary: '主动释放：3s 内火球术冷却降至 0.3s（未使用保留至下回合）',
   },
   {
-    id: 'emergency_potion',
-    name: '急救生命合剂',
-    cost: 4,
-    icon: '❤️‍🩹',
-    summary: '本回合生命值首次跌破 35% 自动触发，立刻回复 14 HP',
+    id: 'flamewalk_scroll',
+    name: '踏火卷轴',
+    cost: 10,
+    icon: '🌋',
+    summary: '主动释放：1.6s 内免疫岩浆伤害并将其转化为治疗（上限 16 HP），且移速 +35%（未使用保留至下回合）',
+  },
+  {
+    id: 'mirror_scroll',
+    name: '镜像卷轴',
+    cost: 11,
+    icon: '🪞',
+    summary: '主动释放：召唤 1 个分身（共 2 点充能，受击与模仿施法共用；随机选敌按高级AI预判释放）',
   },
 ];
 
@@ -221,6 +240,14 @@ const LEVEL_SCALING: Record<SkillLevel, SkillLevelScaling> = {
 
 export function getSkillLevelScaling(level: SkillLevel): SkillLevelScaling {
   return LEVEL_SCALING[level];
+}
+
+export function getSwapHitDamage(level: SkillLevel): number {
+  return COMBAT.SWAP_HIT_DAMAGE_BY_LEVEL[level - 1] ?? COMBAT.SWAP_HIT_DAMAGE;
+}
+
+export function getSwapMissShieldHp(level: SkillLevel): number {
+  return COMBAT.SWAP_MISS_SHIELD_HP_BY_LEVEL[level - 1] ?? COMBAT.SWAP_MISS_SHIELD_HP;
 }
 
 export function getUpgradeCost(currentLevel: SkillLevel): number | null {
@@ -274,8 +301,13 @@ export function getSkillStatPreview(skillId: SkillId, level: SkillLevel): string
       return `伤害 ${dmg(COMBAT.CRYPT_SWARM_DAMAGE)} · CD ${cd}s`;
     case 'blink':
       return `加速 ${dur(COMBAT.BLINK_HASTE_SEC)}s · CD ${cd}s`;
-    case 'swap':
-      return `伤 ${dmg(COMBAT.SWAP_HIT_DAMAGE)} / 盾 ${dmg(COMBAT.SWAP_MISS_SHIELD_HP)} · CD ${cd}s`;
+    case 'swap': {
+      const swapDmg = getSwapHitDamage(level);
+      const swapShield = getSwapMissShieldHp(level);
+      return swapDmg > 0 || swapShield > 0
+        ? `命中伤 ${swapDmg} / 霸体盾 ${swapShield} (${COMBAT.SWAP_MISS_SHIELD_DURATION}s) · 二段瞬移 · CD ${cd}s`
+        : `纯换位/二段瞬移 (0伤/0盾) · CD ${cd}s`;
+    }
     case 'reflect':
       return `护盾 ${dur(COMBAT.REFLECT_DURATION)}s · CD ${cd}s`;
   }
@@ -439,7 +471,11 @@ export function sellSkill(
 export function buyPassiveItem(
   state: ParticipantEconomyState,
   itemId: PassiveItemId,
+  roundNumber: number = ECONOMY.PASSIVE_ITEM_UNLOCK_ROUND,
 ): { ok: boolean; reason?: string } {
+  if (roundNumber < ECONOMY.PASSIVE_ITEM_UNLOCK_ROUND) {
+    return { ok: false, reason: `被动装备将在第 ${ECONOMY.PASSIVE_ITEM_UNLOCK_ROUND} 回合开放购买` };
+  }
   if (state.items.includes(itemId)) return { ok: false, reason: '已装备该道具' };
   if (state.items.length >= ECONOMY.MAX_PASSIVE_ITEMS) {
     return { ok: false, reason: `装备栏已满（最多 ${ECONOMY.MAX_PASSIVE_ITEMS} 件）` };
@@ -466,10 +502,14 @@ export function sellPassiveItem(
 export function buyConsumable(
   state: ParticipantEconomyState,
   consumableId: ConsumableId,
+  roundNumber: number = ECONOMY.CONSUMABLE_UNLOCK_ROUND,
 ): { ok: boolean; reason?: string } {
-  if (state.consumable === consumableId) return { ok: false, reason: '本回合已购买该药剂' };
+  if (roundNumber < ECONOMY.CONSUMABLE_UNLOCK_ROUND) {
+    return { ok: false, reason: `消耗品卷轴将在第 ${ECONOMY.CONSUMABLE_UNLOCK_ROUND} 回合开放购买` };
+  }
+  if (state.consumable === consumableId) return { ok: false, reason: '已持有该卷轴' };
   if (state.consumable !== null) {
-    return { ok: false, reason: '每回合限购 1 瓶消耗品（可先点击退换）' };
+    return { ok: false, reason: '同时最多持有 1 个消耗品（可先点击退换/出售）' };
   }
   const def = CONSUMABLE_CATALOG[consumableId];
   if (state.gold < def.cost) return { ok: false, reason: `金币不足（需要 ${def.cost}G）` };
@@ -484,6 +524,14 @@ export function refundConsumable(state: ParticipantEconomyState): number {
   state.gold += cost;
   state.consumable = null;
   return cost;
+}
+
+export function sellConsumable(state: ParticipantEconomyState): number {
+  if (!state.consumable) return 0;
+  const refund = Math.floor(CONSUMABLE_CATALOG[state.consumable].cost * ECONOMY.SELL_REFUND_RATIO);
+  state.gold += refund;
+  state.consumable = null;
+  return refund;
 }
 
 export function computeDerivedModifiers(state: ParticipantEconomyState): DerivedCombatModifiers {
@@ -511,6 +559,8 @@ export function settleRoundEconomy(
     kills: number;
     lavaExecutions: number;
     firstOut?: boolean;
+    /** Only clear the held scroll if it was actually used during the round; unused scrolls persist! */
+    consumableUsed?: boolean;
   },
 ): RoundIncomeBreakdown {
   if (params.wonRound) {
@@ -541,7 +591,9 @@ export function settleRoundEconomy(
 
   const total = stipend + damageGold + killGold + lavaExecGold + resultGold + firstOutGold + savingsGold;
   state.gold += total;
-  state.consumable = null;
+  if (params.consumableUsed) {
+    state.consumable = null;
+  }
 
   const breakdown: RoundIncomeBreakdown = {
     roundNumber: completedRound,
@@ -617,17 +669,19 @@ export function runBotShopAI(
     }
   }
 
-  // 3. Buy passive items (up to 3)
-  const preferredItems: PassiveItemId[] =
-    difficulty === 'high'
-      ? ['swift_boots', 'arcane_watch', 'mirror_emblem', 'stone_greaves', 'vital_core', 'impact_ring', 'siphon_amulet', 'molten_cloak']
-      : shuffle(PASSIVE_ITEM_LIST.map((i) => i.id));
-  for (const itemId of preferredItems) {
-    if (state.items.length >= ECONOMY.MAX_PASSIVE_ITEMS) break;
-    if (state.items.includes(itemId)) continue;
-    const def = PASSIVE_ITEM_CATALOG[itemId];
-    if (state.gold >= def.cost && (roundNumber >= 3 || state.gold >= def.cost + 2 || rng() < 0.65)) {
-      buyPassiveItem(state, itemId);
+  // 3. Buy passive items (up to 3, unlocked starting Round 3)
+  if (roundNumber >= ECONOMY.PASSIVE_ITEM_UNLOCK_ROUND) {
+    const preferredItems: PassiveItemId[] =
+      difficulty === 'high'
+        ? ['swift_boots', 'arcane_watch', 'mirror_emblem', 'stone_greaves', 'vital_core', 'impact_ring', 'siphon_amulet', 'molten_cloak']
+        : shuffle(PASSIVE_ITEM_LIST.map((i) => i.id));
+    for (const itemId of preferredItems) {
+      if (state.items.length >= ECONOMY.MAX_PASSIVE_ITEMS) break;
+      if (state.items.includes(itemId)) continue;
+      const def = PASSIVE_ITEM_CATALOG[itemId];
+      if (state.gold >= def.cost && (roundNumber >= 3 || state.gold >= def.cost + 2 || rng() < 0.65)) {
+        buyPassiveItem(state, itemId, roundNumber);
+      }
     }
   }
 
@@ -649,18 +703,5 @@ export function runBotShopAI(
       upgradeSkill(state, id);
     }
   }
-
-  // 5. Spend leftover pocket change on a round consumable (especially R3+)
-  if (state.consumable === null && (roundNumber >= 2 || state.gold >= 3)) {
-    const consOrder: ConsumableId[] =
-      difficulty === 'high'
-        ? ['emergency_potion', 'volatile_oil', 'lava_walker']
-        : shuffle(['emergency_potion', 'volatile_oil', 'lava_walker']);
-    for (const cid of consOrder) {
-      if (state.gold >= CONSUMABLE_CATALOG[cid].cost) {
-        buyConsumable(state, cid);
-        break;
-      }
-    }
-  }
+  // Bots are intentionally disabled from purchasing round consumables.
 }

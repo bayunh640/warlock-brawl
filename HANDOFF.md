@@ -1,8 +1,8 @@
 # 《术士之战》(Warlock Brawl) — 跨设备交接书 & 架构演进建议
 
-> **交接日期**：2026-12-19
+> **交接日期**：2026-12-21（v1.1.0）
 > **项目路径**：`warlock_brawl/`（已随仓打包 3 个专用 Agent Skills 至 `.agents/skills/`）
-> **当前版本状态**：构建通过（`tsc --noEmit && vite build` 0 报错）、物理不变量测试全绿、实机 4 人混战 `68~91 FPS | 229~294 calls | 51~82k tris`、0 控制台报错。
+> **当前版本状态**：v1.1.0，构建通过（`tsc --noEmit && vite build` 0 报错）、11 项物理/经济/卷轴/缩圈预警测试全绿、实机 4 人混战 `89~120 FPS`、0 控制台报错；完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -17,9 +17,12 @@ npm install
 # 2. 启动本地开发服（Windows PowerShell 建议用 npm.cmd）
 npm run dev -- --port 5173 --strictPort
 
-# 3. 生产构建校验 + 物理不变量回归测试（每次改完必跑）
+# 3. 生产构建校验 + 物理不变量回归测试（每次改完必跑，已接入 CI）
 npm run build
-node scripts/test_physics.ts
+npm run test:physics
+
+# 4. 经济与平衡蒙特卡洛抽检（默认 500 组，严格 2 低优先级 Worker，不打满 CPU）
+npm run sim:economy
 ```
 
 **常用调试与预览入口**：
@@ -54,7 +57,7 @@ node scripts/test_physics.ts
   - **死亡**：死亡缠绕（穿地形 + 飞回治疗弹）、唤尸术（骷髅法师 + 吸弹道骷髅战士）、地穴虫群
   - **护卫**：闪现、移形换位（纯战术换位，0 伤 0 盾）、法术反制
 - **6 回合锦标赛经济系统**（[src/config/economy.ts](src/config/economy.ts)）：
-  - 含每回合基础金 + 排名/伤害/岩浆击杀赏金 + 首位阵亡 `1G` 追赶补助；
+  - 含每回合基础金 + 排名/伤害/岩浆击杀赏金（熔岩处决 `+2G`）+ 首位阵亡 `2G` 追赶补助；
   - 商店支持 **技能升级（Lv.1~3，含 `kbMult` 击退成长）**、**被动装备**、**一次性消耗品**，支持 **逐步回退 & 一键重置**，每回合结束展示完整记分板（直伤 / 间接岩浆伤 / 击杀 / Build）。
 - **最新 500 场（3,000 回合）4-Bot FFA 平衡基线**：
   - 伤害构成：**直伤 61.8% vs 岩浆间接伤 38.2%**，**岩浆致死占比 66.6%**（成功脱离“站桩对轰”，回归原版术士之战体验）。
@@ -87,10 +90,11 @@ warlock_brawl/
 ├── public/models/wizard.glb             # 备用 16k 9发骨高精模（可在设置中切换对比）
 ├── .agents/skills/                      # 随仓打包的 3 个专属 Skill
 ├── scripts/
-│   ├── test_physics.ts                  # 物理、碰撞、缩圈与合力不变量回归测试
-│   └── simulate_economy.ts              # 6 回合 4-Bot FFA 蒙特卡洛平衡模拟器（务必 --workers 2）
+│   ├── test_physics.ts                  # 物理、碰撞、缩圈与合力不变量回归测试（已接入 GitHub Actions CI）
+│   └── simulate_economy.ts              # 6 回合 4-Bot FFA 蒙特卡洛模拟器（复用 MatchSimulation 单一事实源，务必 --workers 2）
+├── docs/archive/                        # 历史文档与旧版实验脚本归档（MODEL_UPGRADE_BRIEF、legacy_sim）
 └── src/
-    ├── main.ts                          # [注意: ~4,300 行大单体] 场景/循环/战斗/商店/HUD 总控
+    ├── main.ts                          # [~1,100 行顶层协调器] 状态机/相机/后处理/60Hz 主循环调度
     ├── ai/BotController.ts              # 低/中/高级 Bot 战术 AI
     ├── audio/SoundManager.ts            # 纯 Web Audio 程序化法术与受击音效
     ├── config/
@@ -99,10 +103,17 @@ warlock_brawl/
     │   └── settings.ts                  # localStorage 持久化（键位/画质/角色画风/难度）
     ├── core/
     │   ├── InputManager.ts              # WASD 归一化 + 鼠标地面投影
-    │   └── Physics.ts                   # 60Hz 速度解耦、圆形碰撞、击退与阻尼
+    │   ├── Physics.ts                   # 60Hz 速度解耦、圆形碰撞、击退与阻尼
+    │   └── MatchSimulation.ts           # [无渲染单一事实源] 纯 TS 战斗内核 + WizardFrameInput + CombatEvent[]
+    ├── render/
+    │   └── CombatView.ts                # Three.js 实体同步、固定 4 光源池与事件驱动 VFX/SFX 消费层
+    ├── ui/
+    │   ├── ShopUIController.ts          # 6 回合商店事务（购买/撤销/重置）与回合计分板
+    │   ├── HudController.ts             # 标题页、技能配置、设置弹窗、局内技能栏与 Perf HUD
+    │   └── SkillIcons.ts                # 16 技能矢量图标
     ├── effects/                         # Fire/Frost/Death/ArcaneGuard GLSL Shader + Zero-GC 粒子系统
     ├── entities/
-    │   ├── Wizard.ts                    # 术士实体（支持 voxel / glb / legacy 三态热切换）
+    │   ├── Wizard.ts                    # 术士实体（voxel 默认直出；glb / legacy 均已改为 dynamic import 懒加载）
     │   ├── SkeletonMage.ts              # 唤尸术：体素骷髅法师 + 吸弹道体素骷髅战士
     │   ├── TreeObstacle.ts / StonePillarObstacle.ts / BiomeMonolith.ts
     │   ├── IcePatch.ts / QuicksandPatch.ts / ArcanePortal.ts
@@ -111,7 +122,7 @@ warlock_brawl/
     │       ├── VoxelMeshBuilder.ts      # 通用面剔除 + 烘焙四角 AO 体素网格编译器
     │       ├── VoxelWizardBuilder.ts    # 4 位体素 Q 版术士 + 弹跳刚体动画系统
     │       ├── VoxelPropsBuilder.ts     # 体素骷髅、树木、石柱、方尖碑、晶柱、晶灯库
-    │       └── WizardModelBuilder.ts    # 旧版程序化兜底模型
+    │       └── WizardModelBuilder.ts    # 旧版程序化兜底模型（已按需动态分包，不占体素首屏体积）
     ├── maps/
     │   ├── MapManager.ts                # 6 张圆形浮空岛地图生成、地形销毁与动画
     │   └── ShrinkZone.ts                # 5 阶段圆形缩圈模拟 + 熔岩海 GLSL Shader
@@ -136,14 +147,13 @@ warlock_brawl/
 
 下面按 **投入产出比与风险收益** 排好优先级（P0 -> P4），建议接手的 Gemini 和主人确认后逐项推进：
 
-### P0（强烈建议最先动手）：拆分 `src/main.ts` 巨石单体
-- **现状痛点**：[src/main.ts](src/main.ts) 已经膨胀到 **~4,300 行**，把 Three.js 场景/后处理、60Hz 战斗主循环、投射物碰撞结算、6 回合经济商店、DOM HUD 与菜单事件全部揉在一个 `WarlockGame` 类里。继续往里面堆立绘 UI、新模式或联机代码，上下文修改成本和误伤 Bug 概率会指数级上升。
-- **建议拆法（保持行为 100% 不变，纯结构重构）**：
-  1. `src/ui/ShopUIController.ts` — 商店渲染、购买/撤销/重置、回合记分板（~700 行）
-  2. `src/ui/HudController.ts` — 标题页、技能配置槽、设置弹窗、局内技能栏与 Perf HUD（~800 行）
-  3. `src/core/CombatResolver.ts` — 投射物步进、碰撞、反制、地形破坏、骷髅 AI 与岩浆判定（~1,200 行）
-  4. `src/main.ts` — 只留顶层状态机、相机/后处理与固定步长调度（压回 ~900 行以内）
-- **收益**：后续改 UI/立绘不用碰战斗逻辑，改技能手感不用碰 DOM，未来做联机还能直接把 `CombatResolver` 抽到服务端。
+### P0（✅ 已完成）：拆分 `src/main.ts` 巨石单体 & 统一单一事实源战斗引擎
+- **已落地结构**：
+  1. [src/core/MatchSimulation.ts](src/core/MatchSimulation.ts) — 零渲染依赖的纯 TS 战斗内核（支持 `WizardFrameInput` 序列化指令输入与 `CombatEvent[]` 事件流），实机与 [scripts/simulate_economy.ts](scripts/simulate_economy.ts) 共享同一份内核，彻底消灭“双份同步”漂移；
+  2. [src/render/CombatView.ts](src/render/CombatView.ts) — 消费状态与事件，管理 Three.js 实体、固定 4 光源池、粒子与音效；
+  3. [src/ui/ShopUIController.ts](src/ui/ShopUIController.ts) — 6 回合商店事务与回合计分板；
+  4. [src/ui/HudController.ts](src/ui/HudController.ts) — 标题页、技能配置、设置弹窗、技能栏与 Perf HUD；
+  5. [src/main.ts](src/main.ts) — 从 4,283 行压回 ~1,100 行顶层协调器；同时 [Wizard.ts](src/entities/Wizard.ts) 已将 `WizardModelBuilder.ts`、`GLTFLoader`、`SkeletonUtils` 改为按需动态分包。
 
 ### P1（主人已预告的下一步大亮点）：3D 体素 Q 版 + 2D 精致立绘 UI 融合
 - **为什么极值**：这是目前独立游戏最讨喜的组合——**局内 3D 体素 Q 版负责可爱、丝滑、0.1 秒辨识度；UI 2D 精致立绘负责颜值与角色魅力**。
@@ -163,7 +173,7 @@ warlock_brawl/
    - 之前 3,000 回合模拟里 14 个技能都在 `22%~30%`，唯独 `Swap` 只有 `9.96%`——并非技能本身弱（主人实战最爱用！），而是 [src/ai/BotController.ts](src/ai/BotController.ts) 目前把 Swap 当普通输出弹道乱放，经常把自己换进敌群或岩浆。
    - **建议**：给中/高级 Bot 增加两条 Swap 专属启发式规则：(a) 自己已在岩浆外/低血量危急时，优先朝安全区内的敌人放 Swap 绝地反杀；(b) 自己站在安全区边缘内侧、敌人在身前时，先踩边预判把对方换进岩浆。同时给 Swap 命中瞬间加上更醒目的 **双向翠金光链残影 + 顿帧**。
 3. **“轰进岩浆” 视听正反馈强化**：
-   - 当某角色因击退跌入岩浆且在 `LAVA_EXECUTION_WINDOW_SEC` 内阵亡时，弹出飘字 / 播报「**🌋 熔岩处决！+1G**」+ 专属岩浆嘶鸣与低频鼓点音效，把《术士之战》最核心的推人快感彻底放大。
+   - 当某角色因击退跌入岩浆且在 `LAVA_EXECUTION_WINDOW_SEC` 内阵亡时，弹出飘字 / 播报「**🌋 熔岩处决！+2G**」+ 专属岩浆嘶鸣与低频鼓点音效，把《术士之战》最核心的推人快感彻底放大。
 4. **轻量练习场 / 技能沙盒开关**：
    - 在主菜单加一个 **「练习模式」**（单静止木桩 + 1 可开关移动木桩 + 一键刷新 CD / 切换任意 4 技能），方便主人随时测新技能组合与击退距离，不用每次进 6 回合正赛。
 
@@ -180,6 +190,6 @@ warlock_brawl/
 ## 6. 主人协作偏好备忘
 - 主人对视觉审美和打击感非常敏锐，**任何视觉/模型/场景改动都必须用浏览器实际打开核验**，不能只看构建通过。
 - 主人喜欢高效直接、敢提好点子但不啰嗦的配合方式；改动前如果涉及大方向或审美取舍，先给 2~3 个清晰选项再动手。
-- 每次改动收尾必跑：`npm run build` + `node scripts/test_physics.ts`；如果动了技能数值或经济公式，跑 `npx tsx scripts/simulate_economy.ts --workers 2`（小测 500 组即可，别把 CPU 拉满）。
+- 每次改动收尾必跑：`npm run build` + `npm run test:physics`；如果动了技能数值或经济公式，跑 `npm run sim:economy`（默认 500 组 `--workers 2`，别把 CPU 拉满）。
 
 祝出差顺利，旅途愉快！这边的摊子已经收拾得干干净净，接手的兄弟直接接着干就行！

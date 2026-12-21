@@ -1059,6 +1059,68 @@ export class Fireball {
     }
   }
 
+  /** Visual-only helper invoked by CombatView when MatchSimulation triggers Death Coil redirect. */
+  public applyDeathCoilRedirectVisuals(): void {
+    this.deathCoilRedirected = true;
+    this.outerMat.color.setHex(0x86efac);
+    this.lightIntensity = 9.5;
+    if (this.deathCoilShader) {
+      this.deathCoilShader.uniforms.uOverdrive.value = 1.0;
+    }
+    if (this.fireRibbon) {
+      this.fireRibbon.setColors(this.isEnemy ? 0xfef08a : 0xecfdf5, this.isEnemy ? 0xc026d3 : 0x10b981);
+    }
+  }
+
+  /** Visual-only helper invoked by CombatView when MatchSimulation bounces a Ricochet Bolt. */
+  public applyRicochetEmpoweredVisuals(): void {
+    const emp = VISUALS.RICOCHET_EMPOWERED_COLORS;
+    this.primaryColor = emp.outer;
+    this.coreColor = emp.core;
+    this.coreMat.color.setHex(emp.core);
+    this.outerMat.color.setHex(emp.outer);
+    this.lightColorHex = emp.light;
+    this.lightIntensity = 9.0;
+    this.applyRicochetEmpoweredVfx();
+  }
+
+  /** Visual-only helper invoked by CombatView when MatchSimulation reflects a projectile. */
+  public applyReflectVisuals(newOwnerId: string, newIsEnemy: boolean): void {
+    this.ownerId = newOwnerId;
+    this.friendlyOwnerId = null;
+    this.isEnemy = newIsEnemy;
+    this.outerMat.color.setHex(0xc084fc);
+    this.lightColorHex = 0xe879f9;
+    this.lightIntensity = Math.max(this.lightIntensity, 7.5);
+    if (this.fireCoreShader) {
+      (this.fireCoreShader.uniforms.uCoreColor.value as THREE.Color).setHex(0xf5d0fe);
+      (this.fireCoreShader.uniforms.uMidColor.value as THREE.Color).setHex(0xc084fc);
+      (this.fireCoreShader.uniforms.uRimColor.value as THREE.Color).setHex(0x6b21a8);
+    }
+    if (this.fireCoronaShader) {
+      (this.fireCoronaShader.uniforms.uInnerColor.value as THREE.Color).setHex(0xf5d0fe);
+      (this.fireCoronaShader.uniforms.uOuterColor.value as THREE.Color).setHex(0xa855f7);
+    }
+    if (this.iceCrystalShader) {
+      (this.iceCrystalShader.uniforms.uCoreColor.value as THREE.Color).setHex(0xf5d0fe);
+      (this.iceCrystalShader.uniforms.uMidColor.value as THREE.Color).setHex(0xc084fc);
+      (this.iceCrystalShader.uniforms.uDeepColor.value as THREE.Color).setHex(0x6b21a8);
+    }
+    if (this.deathCoilShader) {
+      (this.deathCoilShader.uniforms.uCoreColor.value as THREE.Color).setHex(0xf5d0fe);
+      (this.deathCoilShader.uniforms.uMidColor.value as THREE.Color).setHex(0xc084fc);
+      (this.deathCoilShader.uniforms.uDarkColor.value as THREE.Color).setHex(0x3b0764);
+    }
+    if (this.arcaneShader && this.arcaneShader.uniforms.uBaseColor) {
+      (this.arcaneShader.uniforms.uBaseColor.value as THREE.Color).setHex(0x9333ea);
+      (this.arcaneShader.uniforms.uRimColor.value as THREE.Color).setHex(0xf5d0fe);
+    }
+    if (this.fireRibbon) {
+      this.fireRibbon.setColors(0xf5d0fe, 0x7e22ce);
+      this.fireRibbon.reset(this.position);
+    }
+  }
+
   public syncVisuals(alpha: number, renderDt: number, particles: ParticleSystem): void {
     this.root.position.lerpVectors(this.prevPosition, this.position, alpha);
 

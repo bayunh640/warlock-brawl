@@ -16,13 +16,15 @@ description: >-
   - **`1.0u` displacement ≈ `6.161` knockback force** (`37 ≈ 6.0u` base Fireball, `42 ≈ 6.8u` Giant Fireball, `55.5 ≈ 9.0u` Meteor, `4.3 ≈ 0.7u` Giant Fireball absorb decay).
   - **Low-HP Knockback Amplification**: `1 + clamp(1 - hp / maxHp, 0, 1) * PHYSICS.LOW_HP_KNOCKBACK_MAX_BONUS` (currently `0.54`, i.e., `1.27×` at 50% HP, `1.54×` max).
 
-## 2. Strict Dual-Sync Rule
+## 2. Single Source of Truth (`MatchSimulation`)
 
-Whenever changing any spell mechanic, damage, knockback, cooldown, item, or economy rule, update **all** applicable layers in the same change:
+Live gameplay (`src/main.ts`) and Monte Carlo balance simulations (`scripts/simulate_economy.ts`) both execute the **exact same headless combat engine** (`src/core/MatchSimulation.ts`).
+
+Whenever changing any spell mechanic, damage, knockback, cooldown, item, or economy rule, update the authoritative layers in the same change:
 1. `src/config/constants.ts` (numbers + `SKILL_CATALOG` summaries/badges)
 2. `src/config/economy.ts` (unlock costs, upgrade scaling, items, consumables, round payouts)
-3. `src/core/Physics.ts` / `src/maps/ShrinkZone.ts` / `src/main.ts` (live gameplay)
-4. `scripts/simulate_economy.ts` (headless 4-Bot FFA simulator must mirror live rules exactly!)
+3. `src/core/Physics.ts` / `src/maps/ShrinkZone.ts` / `src/core/MatchSimulation.ts` (shared live + simulation combat rules)
+4. `src/render/CombatView.ts` (only if adding new visual/audio `CombatEvent` types)
 5. `scripts/test_physics.ts` (unit assertions for every tuned invariant)
 
 ## 3. Low-CPU Monte Carlo Simulation Command
@@ -30,8 +32,9 @@ Whenever changing any spell mechanic, damage, knockback, cooldown, item, or econ
 **CRITICAL CPU RULE**: Never peg the user's CPU at 100%. Always pass **`--workers 2`** (at most `3`); worker processes already run at `PRIORITY_BELOW_NORMAL`.
 
 ```powershell
-Set-Location -Path 'D:\project\antigarvity1\warlock_brawl'
 node scripts/simulate_economy.ts 1000 --workers 2
+# or for a quick 500-tournament check:
+npm.cmd run sim:economy
 ```
 
 (Default mode is 4-Bot FFA × 6 rounds = 6,000 rounds, taking ~70s on 2 low-priority workers. Pass `--1v1` only when explicitly requested.)
@@ -44,10 +47,9 @@ node scripts/simulate_economy.ts 1000 --workers 2
 
 ## 5. Mandatory Validation
 
-Always run both checks after any balance or physics edit (use `npm.cmd`, PowerShell 5.1 syntax):
+Always run both checks from the repository root after any balance or physics edit (use `npm.cmd`, PowerShell 5.1 syntax):
 
 ```powershell
-Set-Location -Path 'D:\project\antigarvity1\warlock_brawl'
 npm.cmd run build
-node scripts/test_physics.ts
+npm.cmd run test:physics
 ```

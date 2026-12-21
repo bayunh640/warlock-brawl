@@ -1,12 +1,14 @@
 {
   "name": "warlock-brawl-mvp",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:physics": "node scripts/test_physics.ts",
+    "sim:economy": "node scripts/simulate_economy.ts 500 --workers 2"
   },
   "dependencies": {
     "three": "^0.174.0"

@@ -18,6 +18,8 @@ export interface PhysicsBody {
   invulnTimer?: number;
   /** Remaining duration (seconds) of Blink post-teleport speed boost (+20% move speed) */
   blinkHasteTimer?: number;
+  /** Remaining duration (seconds) of Flamewalk Scroll (+50% move speed & lava-to-heal) */
+  flamewalkTimer?: number;
   /** Active universal shield HP & duration (blocks damage AND grants knockback immunity!) */
   shieldHp?: number;
   shieldTimer?: number;
@@ -79,6 +81,14 @@ export interface StaticCircleObstacle {
  * - Active input velocity is cleared and locked during knockback so fireball displacement
  *   is strictly invariant regardless of the target's prior or current movement direction.
  */
+/**
+ * Returns true while the body has Blink invulnerability or an active barrier shield (霸体):
+ * immune to knockback, gravity pull, and movement slows.
+ */
+export function hasShieldUnstoppable(body: PhysicsBody): boolean {
+  return (body.invulnTimer ?? 0) > 0 || ((body.shieldHp ?? 0) > 0 && (body.shieldTimer ?? 0) > 0);
+}
+
 export function applyKnockback(
   body: PhysicsBody,
   hitDirX: number,
@@ -86,10 +96,7 @@ export function applyKnockback(
   force: number = PHYSICS.KNOCKBACK_FORCE,
   applyPostSlow = true,
 ): void {
-  if (
-    (body.invulnTimer ?? 0) > 0 ||
-    ((body.shieldHp ?? 0) > 0 && (body.shieldTimer ?? 0) > 0)
-  ) {
+  if (hasShieldUnstoppable(body)) {
     return;
   }
   const len = Math.hypot(hitDirX, hitDirZ);
@@ -137,6 +144,9 @@ export function applyGravityPull(
   dt: number,
   arenaRadius: number = PHYSICS.ARENA_RADIUS,
 ): boolean {
+  if (hasShieldUnstoppable(body)) {
+    return false;
+  }
   const dx = centerX - body.position.x;
   const dz = centerZ - body.position.z;
   const dist = Math.hypot(dx, dz);
@@ -167,22 +177,26 @@ export function getSlowPenaltyFraction(body: PhysicsBody): number {
 }
 
 export function getEffectiveMoveSpeed(body: PhysicsBody, baseMoveSpeed: number): number {
-  const postKbPenalty = getSlowPenaltyFraction(body);
-  const bhSlow = body.inBlackHole
-    ? (body.blackHoleSlow ?? COMBAT.BLACKHOLE_SLOW_PENALTY)
-    : 0;
-  const blizzardSlow = body.inBlizzard
-    ? Math.min(COMBAT.BLIZZARD_MAX_SLOW, Math.max(0, body.blizzardSlow))
-    : 0;
-  const quicksandSlow = body.inQuicksand ? MAP4_DESERT.QUICKSAND_SLOW_PENALTY : 0;
+  const unstoppable = hasShieldUnstoppable(body);
+  const postKbPenalty = unstoppable ? 0 : getSlowPenaltyFraction(body);
+  const bhSlow =
+    !unstoppable && body.inBlackHole
+      ? (body.blackHoleSlow ?? COMBAT.BLACKHOLE_SLOW_PENALTY)
+      : 0;
+  const blizzardSlow =
+    !unstoppable && body.inBlizzard
+      ? Math.min(COMBAT.BLIZZARD_MAX_SLOW, Math.max(0, body.blizzardSlow))
+      : 0;
+  const quicksandSlow = !unstoppable && body.inQuicksand ? MAP4_DESERT.QUICKSAND_SLOW_PENALTY : 0;
   const chillSlow =
-    body.chillTimer > 0
+    !unstoppable && body.chillTimer > 0
       ? Math.min(COMBAT.ICE_BOLT_MAX_STACKS, body.chillStacks) * COMBAT.ICE_BOLT_SLOW_PER_STACK
       : 0;
   const combinedSlow = Math.min(0.8, postKbPenalty + bhSlow + blizzardSlow + quicksandSlow + chillSlow);
   const hasteMult = (body.blinkHasteTimer ?? 0) > 0 ? 1 + COMBAT.BLINK_HASTE_BONUS : 1;
+  const flamewalkMult = (body.flamewalkTimer ?? 0) > 0 ? 1.35 : 1;
   const itemSpeedMult = body.moveSpeedMult ?? 1.0;
-  return baseMoveSpeed * (1 - combinedSlow) * hasteMult * itemSpeedMult;
+  return baseMoveSpeed * (1 - combinedSlow) * hasteMult * flamewalkMult * itemSpeedMult;
 }
 
 /**

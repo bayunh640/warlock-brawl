@@ -16,7 +16,8 @@ export type BindAction =
   | 'slot1'
   | 'slot2'
   | 'slot3'
-  | 'slot4';
+  | 'slot4'
+  | 'consumable';
 
 export type KeybindMap = Record<BindAction, string>;
 
@@ -48,6 +49,7 @@ export const DEFAULT_KEYBINDS: KeybindMap = {
   slot2: 'KeyE',
   slot3: 'Mouse2',
   slot4: 'KeyF',
+  consumable: 'Space',
 };
 
 export const KEYBIND_LABELS: Record<BindAction, string> = {
@@ -60,6 +62,7 @@ export const KEYBIND_LABELS: Record<BindAction, string> = {
   slot2: '技能栏 3（自选 2）',
   slot3: '技能栏 4（自选 3）',
   slot4: '技能栏 5（自选 4）',
+  consumable: '消耗品卷轴（主动释放）',
 };
 
 const STORAGE_KEY = 'warlock_brawl_settings_v1';

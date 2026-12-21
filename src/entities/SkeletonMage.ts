@@ -118,6 +118,34 @@ export class SkeletonMage {
     this.root.position.copy(this.position);
   }
 
+  public syncFromSim(
+    x: number,
+    z: number,
+    facingAngle: number,
+    hp: number,
+    maxHp: number,
+    age: number,
+    duration: number,
+    fireTimer: number,
+    hitFlash: boolean,
+  ): void {
+    if (this.position.x !== x || this.position.z !== z) {
+      this.setPosition(x, z);
+    }
+    this.facingAngle = facingAngle;
+    this.age = age;
+    this.duration = duration;
+    this.fireTimer = fireTimer;
+    if (this.hp !== hp || this.maxHp !== maxHp) {
+      this.maxHp = maxHp;
+      this.hp = hp;
+      this.syncHpBar();
+    }
+    if (hitFlash) {
+      this.hitFlashTimer = 0.16;
+    }
+  }
+
   public takeDamage(amount: number): boolean {
     if (!this.alive || amount <= 0) return false;
     this.hp = Math.max(0, this.hp - amount);

@@ -260,13 +260,17 @@ export const COMBAT = {
   BLINK_HASTE_BONUS: 0.2,
 
   SWAP_COOLDOWN: 9.0,
-  /** 7.5 cells/s = 15.0 u/s */
-  SWAP_SPEED: 7.5 * PHYSICS.GRID_CELL_SIZE,
+  /** 8.0 cells/s = 16.0 u/s */
+  SWAP_SPEED: 8.0 * PHYSICS.GRID_CELL_SIZE,
   SWAP_MAX_DISTANCE: 5 * PHYSICS.GRID_CELL_SIZE, // 10.0
   SWAP_RADIUS: 0.42,
+  SWAP_RECAST_MIN_AGE_SEC: 0.06,
   SWAP_HIT_DAMAGE: 0,
   SWAP_MISS_SHIELD_HP: 0,
-  SWAP_MISS_SHIELD_DURATION: 0,
+  SWAP_MISS_SHIELD_DURATION: 3.0,
+  /** Per-level (Lv.1 / Lv.2 / Lv.3) hit damage & miss shield HP for Position Swap */
+  SWAP_HIT_DAMAGE_BY_LEVEL: [0, 3, 6] as readonly [number, number, number],
+  SWAP_MISS_SHIELD_HP_BY_LEVEL: [0, 3, 6] as readonly [number, number, number],
 
   REFLECT_COOLDOWN: 13.5,
   REFLECT_DURATION: 0.5,
@@ -444,8 +448,8 @@ export const SKILL_CATALOG: Record<SkillId, SkillDefinition> = {
     school: 'guard',
     name: '移形换位',
     cooldown: COMBAT.SWAP_COOLDOWN,
-    summary: '7.5 格/s，命中角色或建筑立刻互换位置；飞满 5 格未命中则瞬移至落点',
-    badgeText: '纯换位/瞬移 · 9s',
+    summary: '8 格/s，命中角色或建筑互换位置；飞行中可再按提前瞬移（Lv.2/3 附加 3/6 点命中伤或 3s 霸体护盾）',
+    badgeText: '二段瞬移 · Lv2/3+3/6 · 9s',
     themeClass: 'swap',
   },
   reflect: {

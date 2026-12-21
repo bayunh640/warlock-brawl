@@ -23,10 +23,9 @@ Follow this runbook whenever importing or optimizing 3D `.glb` assets for `warlo
 
 ## 1. Inspect the Raw Asset First
 
-Before modifying any `.glb`, check file size, per-mesh triangle counts, texture resolutions, node hierarchy, and skin joints:
+Before modifying any `.glb`, check file size, per-mesh triangle counts, texture resolutions, node hierarchy, and skin joints (from the repository root):
 
 ```powershell
-Set-Location -Path 'D:\project\antigarvity1\warlock_brawl'
 $f = Get-Item '<INPUT_GLB>'
 Write-Host ("File Size: {0:N2} MB" -f ($f.Length / 1MB))
 npx.cmd --yes @gltf-transform/cli inspect '<INPUT_GLB>'
@@ -45,13 +44,12 @@ A `2.15u`-tall wizard renders at ~110px height on screen in 4-player FFA. Never 
 
 ## 3. Compress & Mount via Reusable Script
 
-Use [optimize_glb.mjs](./scripts/optimize_glb.mjs) to strip unwanted nodes, mount a weapon node to a hand bone, run targeted per-mesh `meshoptimizer` simplification (preserving `JOINTS_0` / `WEIGHTS_0`), and resize textures:
+Use [optimize_glb.mjs](./scripts/optimize_glb.mjs) to strip unwanted nodes, mount a weapon node to a hand bone, run targeted per-mesh `meshoptimizer` simplification (preserving `JOINTS_0` / `WEIGHTS_0`), and resize textures (run from the repository root):
 
 ```powershell
-node 'D:\project\antigarvity1\.agents\skills\warlock-glb-pipeline\scripts\optimize_glb.mjs' `
-  --input 'd:\project\meshy1\model.glb' `
-  --output 'D:\project\antigarvity1\warlock_brawl\public\models\wizard.glb' `
-  --copy 'd:\project\meshy1\model-game.glb' `
+node '.agents/skills/warlock-glb-pipeline/scripts/optimize_glb.mjs' `
+  --input '<PATH_TO_RAW_MODEL_GLB>' `
+  --output 'public/models/wizard.glb' `
   --drop TailHat `
   --body-node Character --body-ratio 0.0028 `
   --aux-node Staff --aux-ratio 0.32
@@ -72,5 +70,5 @@ Verify the script output confirms:
 
 ## 5. Verification
 
-1. Run `npm.cmd run build` and `node scripts/test_physics.ts` inside `D:\project\antigarvity1\warlock_brawl`.
+1. Run `npm.cmd run build` and `npm.cmd run test:physics` from the repository root.
 2. Visually verify facing direction (`+Z`), grounding (`y=0.000`), weapon grip, and zero console/WebGL errors at `http://localhost:5173/?preview=turnaround`.

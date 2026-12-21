@@ -43,8 +43,8 @@ When the user reports lag or frame drops:
 
 ## 5. Verification
 
-After any rendering or VFX edit, run inside `D:\project\antigarvity1\warlock_brawl`:
+After any rendering or VFX edit, run from the repository root:
 ```powershell
 npm.cmd run build
-node scripts/test_physics.ts
+npm.cmd run test:physics
 ```

@@ -8,6 +8,7 @@ import {
   type ProjectileKind,
   type SkillId,
 } from '../config/constants.ts';
+import { ECONOMY, type ConsumableId } from '../config/economy.ts';
 import type { StaticCircleObstacle } from '../core/Physics.ts';
 
 export type BotDifficulty = 'low' | 'medium' | 'high';
@@ -31,6 +32,11 @@ export interface BotActorView {
   chillStacks: number;
   iceArmorTimer: number;
   reflectShieldTimer: number;
+  invulnTimer?: number;
+  consumableReady?: ConsumableId | null;
+  frenzyScrollTimer?: number;
+  flamewalkTimer?: number;
+  flashScrollTimer?: number;
   facePoint?(x: number, z: number): void;
 }
 
@@ -216,7 +222,17 @@ export class BotController {
     this.moveDir.set(0, 0, 0);
   }
 
-  private getCooldownFor(skillId: SkillId): number {
+  public clampFireballCooldown(maxCd: number): void {
+    const idx = this.skills.indexOf('fireball');
+    if (idx !== -1 && this.cooldowns[idx] > maxCd) {
+      this.cooldowns[idx] = maxCd;
+    }
+  }
+
+  private getCooldownFor(skillId: SkillId, frenzyActive = false): number {
+    if (skillId === 'fireball' && frenzyActive) {
+      return ECONOMY.FRENZY_FIREBALL_COOLDOWN;
+    }
     return this.cooldownResolver ? this.cooldownResolver(skillId) : SKILL_CATALOG[skillId].cooldown;
   }
 
@@ -247,7 +263,7 @@ export class BotController {
     meteors: BotZoneHazardView[],
     dt: number,
     rng: () => number = Math.random,
-  ): { moveX: number; moveZ: number; cast: BotCastDecision | null } {
+  ): { moveX: number; moveZ: number; cast: BotCastDecision | null; useConsumable: boolean } {
     for (let i = 0; i < this.skills.length; i++) {
       if (this.cooldowns[i] > 0) {
         this.cooldowns[i] = Math.max(0, this.cooldowns[i] - dt);
@@ -255,17 +271,21 @@ export class BotController {
     }
 
     if (!bot.alive) {
-      return { moveX: 0, moveZ: 0, cast: null };
+      return { moveX: 0, moveZ: 0, cast: null, useConsumable: false };
     }
 
     const target = this.pickPrimaryTarget(bot, enemiesOrSingle);
     if (!target) {
-      return { moveX: 0, moveZ: 0, cast: null };
+      return { moveX: 0, moveZ: 0, cast: null, useConsumable: false };
     }
 
     bot.facePoint?.(target.position.x, target.position.z);
 
     const prof = DIFFICULTY_PROFILES[this.difficulty];
+    const useConsumable = this.shouldUseConsumable(bot, target, safeRadius, projectiles);
+    const frenzyActive =
+      (bot.frenzyScrollTimer ?? 0) > 0 || (useConsumable && bot.consumableReady === 'frenzy_scroll');
+
     const move = this.computeMoveDirection(
       bot,
       target,
@@ -289,12 +309,13 @@ export class BotController {
         const threatRange = this.difficulty === 'high' ? 6.2 : this.difficulty === 'medium' ? 5.2 : 4.6;
         const threat = this.findIncomingThreat(bot, projectiles, threatRange);
         if (threat && rng() < prof.reflectChance) {
-          this.cooldowns[reflectIdx] = this.getCooldownFor('reflect');
+          this.cooldowns[reflectIdx] = this.getCooldownFor('reflect', frenzyActive);
           this.lastCastSkill = 'reflect';
           return {
             moveX: move.x,
             moveZ: move.z,
             cast: { skillId: 'reflect', targetX: target.position.x, targetZ: target.position.z },
+            useConsumable,
           };
         }
       }
@@ -310,7 +331,7 @@ export class BotController {
           // Blend away from meteor + toward safe center
           const escX = (dx / d) * 1.4 + (-bot.position.x / (Math.hypot(bot.position.x, bot.position.z) || 1)) * 0.8;
           const escZ = (dz / d) * 1.4 + (-bot.position.z / (Math.hypot(bot.position.x, bot.position.z) || 1)) * 0.8;
-          this.cooldowns[blinkIdx] = this.getCooldownFor('blink');
+          this.cooldowns[blinkIdx] = this.getCooldownFor('blink', frenzyActive);
           this.lastCastSkill = 'blink';
           return {
             moveX: move.x,
@@ -320,6 +341,7 @@ export class BotController {
               targetX: bot.position.x + escX * 8,
               targetZ: bot.position.z + escZ * 8,
             },
+            useConsumable,
           };
         }
 
@@ -330,30 +352,91 @@ export class BotController {
           bot.iceArmorTimer <= 0 &&
           (urgentMeteor || this.findIncomingThreat(bot, projectiles, 6.0))
         ) {
-          this.cooldowns[armorIdx] = this.getCooldownFor('ice_armor');
+          this.cooldowns[armorIdx] = this.getCooldownFor('ice_armor', frenzyActive);
           this.lastCastSkill = 'ice_armor';
           return {
             moveX: move.x,
             moveZ: move.z,
             cast: { skillId: 'ice_armor', targetX: target.position.x, targetZ: target.position.z },
+            useConsumable,
           };
         }
       }
     }
 
     // 2. Offensive / tactical skill selection
+    if (frenzyActive && this.castDecisionTimer > 0.1) {
+      this.castDecisionTimer = 0.08;
+    }
     this.castDecisionTimer -= dt;
     let cast: BotCastDecision | null = null;
     if (this.castDecisionTimer <= 0) {
-      this.castDecisionTimer =
-        prof.castIntervalMin + rng() * (prof.castIntervalMax - prof.castIntervalMin);
-      cast = this.pickSkillToCast(bot, target, safeRadius, prof, rng);
+      this.castDecisionTimer = frenzyActive
+        ? 0.06 + rng() * 0.05
+        : prof.castIntervalMin + rng() * (prof.castIntervalMax - prof.castIntervalMin);
+      cast = this.pickSkillToCast(bot, target, safeRadius, prof, rng, frenzyActive);
       if (cast) {
         this.lastCastSkill = cast.skillId;
       }
     }
 
-    return { moveX: move.x, moveZ: move.z, cast };
+    return { moveX: move.x, moveZ: move.z, cast, useConsumable };
+  }
+
+  private shouldUseConsumable(
+    bot: BotActorView,
+    target: BotActorView,
+    safeRadius: number,
+    projectiles: BotProjectileView[],
+  ): boolean {
+    const scroll = bot.consumableReady;
+    if (!scroll) return false;
+
+    const distFromCenter = Math.hypot(bot.position.x, bot.position.z);
+    const distToTarget = Math.hypot(
+      target.position.x - bot.position.x,
+      target.position.z - bot.position.z,
+    );
+
+    switch (scroll) {
+      case 'flash_scroll': {
+        if (
+          (bot.flashScrollTimer ?? 0) > 0 ||
+          bot.reflectShieldTimer > 0 ||
+          (bot.invulnTimer ?? 0) > 0
+        ) {
+          return false;
+        }
+        return this.findIncomingThreat(bot, projectiles, 6.8) !== null;
+      }
+      case 'flamewalk_scroll': {
+        if ((bot.flamewalkTimer ?? 0) > 0) return false;
+        if (distFromCenter > safeRadius - 0.25) return true;
+        if (
+          bot.hp < bot.maxHp * 0.72 &&
+          safeRadius < PHYSICS.ARENA_RADIUS - 0.5 &&
+          distFromCenter > safeRadius - 2.4
+        ) {
+          return true;
+        }
+        return false;
+      }
+      case 'frenzy_scroll': {
+        if ((bot.frenzyScrollTimer ?? 0) > 0) return false;
+        return distFromCenter < safeRadius - 0.8 && distToTarget <= 13.8;
+      }
+      case 'mirror_scroll': {
+        if (distFromCenter >= safeRadius - 0.8 || distToTarget > 14.5) return false;
+        for (let i = 0; i < this.skills.length; i++) {
+          const id = this.skills[i];
+          if (id === 'reflect' || id === 'blink' || id === 'ice_armor' || id === 'swap') continue;
+          if (this.cooldowns[i] <= 0.35) return true;
+        }
+        return false;
+      }
+      default:
+        return false;
+    }
   }
 
   private pickPrimaryTarget(
@@ -414,10 +497,25 @@ export class BotController {
     let steerX = 0;
     let steerZ = 0;
 
-    // 1. Safe-zone boundary control
+    // 1. Safe-zone boundary control (during Flamewalk, intentionally dip into lava if wounded to heal!)
     const margin = this.difficulty === 'high' ? 2.8 : 2.2;
     const safeLimit = Math.max(1.0, safeRadius - margin);
-    if (distFromCenter > safeLimit && distFromCenter > 0.1) {
+    const flamewalking = (bot.flamewalkTimer ?? 0) > 0.35;
+    if (
+      flamewalking &&
+      bot.hp < bot.maxHp * 0.88 &&
+      safeRadius < PHYSICS.ARENA_RADIUS - 0.5 &&
+      distFromCenter > 0.1
+    ) {
+      // Gently hug the outer lava rim to absorb healing while strafing
+      if (distFromCenter < safeRadius + 0.45) {
+        steerX += (bot.position.x / distFromCenter) * 1.8;
+        steerZ += (bot.position.z / distFromCenter) * 1.8;
+      } else {
+        steerX += -dirTz * this.strafeSign * 1.1;
+        steerZ += dirTx * this.strafeSign * 1.1;
+      }
+    } else if (!flamewalking && distFromCenter > safeLimit && distFromCenter > 0.1) {
       const urgency = distFromCenter > safeRadius ? 4.2 : 2.6;
       steerX += (-bot.position.x / distFromCenter) * urgency;
       steerZ += (-bot.position.z / distFromCenter) * urgency;
@@ -651,12 +749,14 @@ export class BotController {
     safeRadius: number,
     prof: DifficultyProfile,
     rng: () => number,
+    frenzyActive = false,
   ): BotCastDecision | null {
     const distToTarget = Math.hypot(
       target.position.x - bot.position.x,
       target.position.z - bot.position.z,
     );
     const distFromCenter = Math.hypot(bot.position.x, bot.position.z);
+    const targetDistFromCenter = Math.hypot(target.position.x, target.position.z);
     const inLavaDanger = distFromCenter > Math.max(1, safeRadius - 0.9);
 
     // Emergency Blink back into safe zone
@@ -666,6 +766,21 @@ export class BotController {
         this.cooldowns[blinkIdx] = this.getCooldownFor('blink');
         return { skillId: 'blink', targetX: 0, targetZ: 0 };
       }
+
+      // Emergency Swap rescue: swap with a safe enemy in range, or fire inward to teleport 5 cells + gain shield!
+      const swapIdx = this.skills.indexOf('swap');
+      if (prof.tacticalSkillScoring && swapIdx !== -1 && this.cooldowns[swapIdx] <= 0) {
+        const targetSafe = targetDistFromCenter < safeRadius - 1.2;
+        if (targetSafe && distToTarget <= COMBAT.SWAP_MAX_DISTANCE + 0.8) {
+          this.cooldowns[swapIdx] = this.getCooldownFor('swap');
+          const aimed = this.computeAimPoint(bot, target, 'swap', prof, rng);
+          return { skillId: 'swap', targetX: aimed.x, targetZ: aimed.z };
+        }
+        if (distFromCenter > safeRadius + 0.3) {
+          this.cooldowns[swapIdx] = this.getCooldownFor('swap');
+          return { skillId: 'swap', targetX: 0, targetZ: 0 };
+        }
+      }
     }
 
     const candidates: Array<{ idx: number; score: number }> = [];
@@ -673,7 +788,19 @@ export class BotController {
       if (this.cooldowns[i] > 0) continue;
       const id = this.skills[i];
       if (id === 'reflect') continue; // Reactive only
-      if (id === 'swap' && distToTarget > COMBAT.SWAP_MAX_DISTANCE + 1.2) continue;
+      if (id === 'swap') {
+        if (distToTarget > COMBAT.SWAP_MAX_DISTANCE + 1.2) continue;
+        const targetOutside = targetDistFromCenter > safeRadius - 1.5;
+        // Never swap self into lava or a strictly worse outer rim position
+        if (targetOutside && distFromCenter < targetDistFromCenter - 1.0) continue;
+        if (
+          prof.tacticalSkillScoring &&
+          !inLavaDanger &&
+          targetDistFromCenter > distFromCenter + 1.2
+        ) {
+          continue;
+        }
+      }
       if (id === 'crypt_swarm' && distToTarget > COMBAT.CRYPT_SWARM_RANGE + 0.8) continue;
       if (id === 'blizzard' && distToTarget > COMBAT.BLIZZARD_CAST_RANGE + 2.2) continue;
       if (id === 'meteor' && distToTarget > COMBAT.METEOR_CAST_RANGE + 1.8) continue;
@@ -698,10 +825,20 @@ export class BotController {
         if (id === 'homing') score += 1.6;
         if (id === 'ricochet') score += 1.5;
         if (id === 'ice_bolt') score += 1.7;
-        if (id === 'fireball') score += 1.0;
+        if (id === 'fireball') score += frenzyActive ? 3.8 : 1.0;
         if (id === 'swap') {
-          const targetOutside = Math.hypot(target.position.x, target.position.z) > safeRadius - 1.5;
-          score += inLavaDanger && !targetOutside ? 3.5 : 0.9;
+          const targetOutside = targetDistFromCenter > safeRadius - 1.5;
+          const nearRim = distFromCenter > Math.max(2, safeRadius - 2.8);
+          if (inLavaDanger && !targetOutside) {
+            score += 4.0;
+          } else if (nearRim && targetDistFromCenter < distFromCenter - 1.8) {
+            // Edge-trap swap: pull self inward while punting enemy to the lava rim!
+            score += 2.8;
+          } else if (distFromCenter >= targetDistFromCenter - 0.8) {
+            score += 1.65;
+          } else {
+            continue;
+          }
         }
       }
       candidates.push({ idx: i, score });
@@ -712,7 +849,7 @@ export class BotController {
     candidates.sort((a, b) => b.score - a.score);
     const chosenIdx = candidates[0].idx;
     const skillId = this.skills[chosenIdx];
-    this.cooldowns[chosenIdx] = this.getCooldownFor(skillId);
+    this.cooldowns[chosenIdx] = this.getCooldownFor(skillId, frenzyActive);
 
     if (skillId === 'blink') {
       // Tactical blink toward center or flanking angle
@@ -726,5 +863,62 @@ export class BotController {
 
     const aimed = this.computeAimPoint(bot, target, skillId, prof, rng);
     return { skillId, targetX: aimed.x, targetZ: aimed.z };
+  }
+
+  /**
+   * Decides whether a Bot should trigger Position Swap's second cast (recast)
+   * to teleport immediately to its in-flight orb:
+   * - Stops before overshooting out into lava;
+   * - Completes lava escape as soon as the orb reaches safety (when no enemy is lined up ahead);
+   * - Captures closest-to-center point if an inward orb starts flying back outward.
+   */
+  public shouldRecastSwap(
+    bot: BotActorView,
+    orb: BotProjectileView,
+    safeRadius: number,
+    enemies: BotActorView[],
+  ): boolean {
+    const prof = DIFFICULTY_PROFILES[this.difficulty];
+    if (!prof.tacticalSkillScoring || !bot.alive || !orb.alive) return false;
+
+    const botDist = Math.hypot(bot.position.x, bot.position.z);
+    const orbDist = Math.hypot(orb.position.x, orb.position.z);
+    const nextDist = Math.hypot(
+      orb.position.x + orb.direction.x * 1.15,
+      orb.position.z + orb.direction.z * 1.15,
+    );
+
+    // Check if an enemy is directly lined up just ahead of the orb (let it land the swap!)
+    let enemyAhead = false;
+    for (const e of enemies) {
+      if (!e.alive || e.id === bot.id) continue;
+      const rx = e.position.x - orb.position.x;
+      const rz = e.position.z - orb.position.z;
+      const fwd = rx * orb.direction.x + rz * orb.direction.z;
+      if (fwd < 0 || fwd > 3.4) continue;
+      const perp = Math.hypot(rx - orb.direction.x * fwd, rz - orb.direction.z * fwd);
+      if (perp <= e.radius + orb.radius + 0.55) {
+        enemyAhead = true;
+        break;
+      }
+    }
+
+    // 1. Prevent lava overshoot: orb is still safe but next tick would cross into lava!
+    if (orbDist <= safeRadius - 0.55 && nextDist > safeRadius - 0.45 && !enemyAhead) {
+      return true;
+    }
+
+    // 2. Lava escape: bot is burning/near edge and orb has already arrived safely inside!
+    if (botDist > safeRadius - 0.7 && orbDist <= Math.max(1.4, safeRadius - 2.0) && !enemyAhead) {
+      return true;
+    }
+
+    // 3. Inward reposition: orb pulled significantly closer to center and is now heading outward again
+    const radialOutDot = orb.position.x * orb.direction.x + orb.position.z * orb.direction.z;
+    if (orbDist < botDist - 2.2 && orbDist < safeRadius - 1.2 && radialOutDot > 0.35 && !enemyAhead) {
+      return true;
+    }
+
+    return false;
   }
 }

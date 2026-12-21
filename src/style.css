@@ -205,6 +205,22 @@ canvas {
   color: #f87171;
 }
 
+.telemetry .zone-warning {
+  color: #fde047;
+  animation: zoneWarnBlink 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes zoneWarnBlink {
+  from {
+    color: #fde047;
+    text-shadow: 0 0 6px rgba(250, 204, 21, 0.45);
+  }
+  to {
+    color: #fb7185;
+    text-shadow: 0 0 10px rgba(244, 63, 94, 0.75);
+  }
+}
+
 .telemetry .ice-active {
   color: #7dd3fc;
 }
@@ -1322,4 +1338,104 @@ canvas {
   padding: 1px 4px;
   border-radius: 4px;
   z-index: 3;
+}
+
+/* ===== Long-Press Skill Slot Drag-and-Swap ===== */
+body.slot-dragging-active {
+  user-select: none;
+  cursor: grabbing !important;
+}
+
+[data-swap-slot] {
+  user-select: none;
+  touch-action: none;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.slot-hold-arming {
+  transform: scale(0.96);
+  border-color: rgba(250, 204, 21, 0.78) !important;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.32) !important;
+}
+
+.slot-drag-source {
+  opacity: 0.36 !important;
+  border-style: dashed !important;
+  border-color: rgba(250, 204, 21, 0.85) !important;
+  transform: scale(0.95);
+}
+
+.slot-drag-target {
+  transform: translateY(-2px) scale(1.04) !important;
+  border-color: #fde047 !important;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.55), inset 0 0 12px rgba(250, 204, 21, 0.22) !important;
+  background: rgba(113, 63, 18, 0.34) !important;
+}
+
+.slot-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  margin: 0;
+  transform: scale(1.06) rotate(-1.5deg);
+  border-color: #fde047 !important;
+  box-shadow: 0 14px 32px rgba(2, 6, 23, 0.75), 0 0 22px rgba(56, 189, 248, 0.45) !important;
+  opacity: 0.94;
+}
+
+.shop-map-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.shop-lock-notice {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(120, 53, 15, 0.32);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.skill-slot.recast-active {
+  border-color: #34d399 !important;
+  box-shadow: 0 0 18px rgba(52, 211, 153, 0.72), inset 0 0 12px rgba(52, 211, 153, 0.28) !important;
+  background: rgba(6, 78, 59, 0.78) !important;
+}
+
+.skill-slot.recast-active .skill-cd-text {
+  color: #6ee7b7;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.skill-slot.scroll-slot {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(30, 27, 75, 0.72);
+  margin-left: 6px;
+}
+
+.skill-slot.scroll-slot .scroll-icon {
+  font-size: 22px;
+  line-height: 1;
+  margin-top: 4px;
+}
+
+.skill-slot.scroll-slot.scroll-active {
+  border-color: #fde047 !important;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.72), inset 0 0 12px rgba(250, 204, 21, 0.25) !important;
+  background: rgba(113, 63, 18, 0.78) !important;
+}
+
+.skill-slot.scroll-slot.scroll-active .skill-cd-text {
+  color: #fef08a;
+  font-size: 13px;
+  font-weight: 900;
 }

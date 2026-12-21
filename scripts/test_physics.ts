@@ -14,6 +14,8 @@ import {
 import { isValidSchoolLoadout } from '../src/config/settings.ts';
 import {
   ECONOMY,
+  PASSIVE_ITEM_CATALOG,
+  SKILL_UNLOCK_COSTS,
   buyConsumable,
   buyPassiveItem,
   buySkill,
@@ -22,8 +24,11 @@ import {
   getOwnedSkills,
   getScaledSkillCooldown,
   getSkillLevel,
+  getSwapHitDamage,
+  getSwapMissShieldHp,
   refundConsumable,
   runBotShopAI,
+  sellConsumable,
   sellPassiveItem,
   sellSkill,
   settleRoundEconomy,
@@ -33,9 +38,11 @@ import {
   applyGravityPull,
   applyKnockback,
   getEffectiveMoveSpeed,
+  hasShieldUnstoppable,
   stepBodyPhysics,
   type PhysicsBody,
 } from '../src/core/Physics.ts';
+import { MatchSimulation } from '../src/core/MatchSimulation.ts';
 import { ArcaneCollapseField } from '../src/entities/ArcaneCollapse.ts';
 import { ArcanePortalPair } from '../src/entities/ArcanePortal.ts';
 import { BlizzardZone } from '../src/entities/BlizzardZone.ts';
@@ -511,9 +518,85 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(COMBAT.METEOR_KNOCKBACK, 55.5);
   assert.equal(COMBAT.RICOCHET_COOLDOWN, 6.5);
   assert.equal(COMBAT.SWAP_COOLDOWN, 9.0);
+  assert.equal(COMBAT.SWAP_SPEED, 16.0);
   assert.equal(COMBAT.SWAP_HIT_DAMAGE, 0);
   assert.equal(COMBAT.SWAP_MISS_SHIELD_HP, 0);
-  assert.equal(COMBAT.SWAP_MISS_SHIELD_DURATION, 0);
+  assert.equal(COMBAT.SWAP_MISS_SHIELD_DURATION, 3.0);
+  assert.equal(getSwapHitDamage(1), 0);
+  assert.equal(getSwapHitDamage(2), 3);
+  assert.equal(getSwapHitDamage(3), 6);
+  assert.equal(getSwapMissShieldHp(1), 0);
+  assert.equal(getSwapMissShieldHp(2), 3);
+  assert.equal(getSwapMissShieldHp(3), 6);
+
+  // Shield Unstoppable (霸体): immune to knockback, gravity pull, and movement slows
+  const shielded = createBody(0, 0);
+  shielded.shieldHp = 3;
+  shielded.shieldTimer = 3.0;
+  shielded.inBlackHole = true;
+  shielded.inBlizzard = true;
+  shielded.blizzardSlow = 0.5;
+  shielded.chillStacks = 3;
+  shielded.chillTimer = 3.0;
+  assert.equal(hasShieldUnstoppable(shielded), true);
+  assert.equal(getEffectiveMoveSpeed(shielded, PHYSICS.MOVE_SPEED), PHYSICS.MOVE_SPEED);
+  assert.equal(applyGravityPull(shielded, 3, 0, 7, 3.6, PHYSICS.FIXED_DT), false);
+  applyKnockback(shielded, 1, 0, PHYSICS.KNOCKBACK_FORCE);
+  assert.equal(shielded.isKnockedBack, false);
+
+  // Position Swap Recast (二次施法): recasting mid-flight teleports immediately & grants Lv.2 3 HP 霸体 shield
+  const swapEcon = createInitialEconomyState();
+  swapEcon.gold = 30;
+  assert.equal(buySkill(swapEcon, 'swap').ok, true);
+  assert.equal(upgradeSkill(swapEcon, 'swap').ok, true);
+  const recastSim = new MatchSimulation({
+    participants: [
+      {
+        id: 'p',
+        displayLabel: 'P',
+        isPlayer: true,
+        isEnemy: false,
+        spawnX: 0,
+        spawnZ: 0,
+        slots: [...swapEcon.slots],
+        economy: swapEcon,
+      },
+      {
+        id: 'b',
+        displayLabel: 'B',
+        isPlayer: false,
+        isEnemy: true,
+        spawnX: 0,
+        spawnZ: -15,
+        slots: ['fireball'],
+        economy: null,
+        botDifficulty: 'low',
+        randomBotLoadout: false,
+      },
+    ],
+    environment: {
+      getObstacles: () => [],
+      isPointOnIce: () => false,
+      getQuicksandAt: () => null,
+      getPortalPairs: () => [],
+    },
+    emitEvents: false,
+  });
+  recastSim.step(
+    PHYSICS.FIXED_DT,
+    new Map([['p', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 1, targetX: 10, targetZ: 0 }] }]]),
+  );
+  assert.equal(recastSim.hasActiveSwapOrb('p'), true);
+  for (let t = 0; t < 12; t++) recastSim.step(PHYSICS.FIXED_DT);
+  recastSim.step(
+    PHYSICS.FIXED_DT,
+    new Map([['p', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 1, targetX: 10, targetZ: 0 }] }]]),
+  );
+  const pSim = recastSim.wizardById.get('p')!;
+  assert.equal(recastSim.hasActiveSwapOrb('p'), false, 'Swap orb must resolve on recast');
+  assert.ok(pSim.position.x > 2.5 && pSim.position.x < 7.5, 'Recast must teleport immediately mid-flight');
+  assert.equal(pSim.shieldHp, 3, 'Lv.2 Swap recast must grant 3 HP shield');
+  assert.ok(pSim.shieldTimer > 2.9, 'Lv.2 Swap recast must grant 3s 霸体 shield duration');
   assert.equal(COMBAT.ARCANE_COLLAPSE_COOLDOWN, 10.0);
   assert.equal(COMBAT.ARCANE_COLLAPSE_BLAST_RADIUS, 5.0);
   assert.equal(COMBAT.BLINK_COOLDOWN, 10.5);
@@ -552,58 +635,93 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(sold.refund, 15);
   assert.equal(econ.gold, 44);
 
-  // Passive items (max 3) & Physics integration
-  assert.equal(buyPassiveItem(econ, 'swift_boots').ok, true);
-  assert.equal(buyPassiveItem(econ, 'stone_greaves').ok, true);
-  assert.equal(buyPassiveItem(econ, 'arcane_watch').ok, true);
-  assert.equal(buyPassiveItem(econ, 'vital_core').ok, false, 'Max 3 passive items enforced');
+  // Passive items (locked in R1-R2, unlocked R3+, max 3) & Physics integration
+  assert.equal(buyPassiveItem(econ, 'swift_boots', 1).ok, false, 'Items must be locked in R1');
+  assert.equal(buyPassiveItem(econ, 'swift_boots', 2).ok, false, 'Items must be locked in R2');
+  assert.equal(buyPassiveItem(econ, 'swift_boots', 3).ok, true);
+  assert.equal(buyPassiveItem(econ, 'stone_greaves', 3).ok, true);
+  assert.equal(buyPassiveItem(econ, 'arcane_watch', 3).ok, true);
+  assert.equal(buyPassiveItem(econ, 'vital_core', 3).ok, false, 'Max 3 passive items enforced');
   const mods = computeDerivedModifiers(econ);
-  assert.ok(Math.abs(mods.moveSpeedMult - 1.1) < 1e-6);
+  assert.ok(Math.abs(mods.moveSpeedMult - 1.085) < 1e-6);
   assert.ok(Math.abs(mods.incomingKbMult - 0.75) < 1e-6);
-  assert.ok(Math.abs(mods.cooldownMult - 0.91) < 1e-6);
+  assert.ok(Math.abs(mods.cooldownMult - 0.9235) < 1e-6);
   assert.ok(
     Math.abs(
       getScaledSkillCooldown('fireball', 3, mods.cooldownMult) -
-        Math.round(COMBAT.FIREBALL_COOLDOWN * 0.75 * 0.91 * 100) / 100,
+        Math.round(COMBAT.FIREBALL_COOLDOWN * 0.75 * 0.9235 * 100) / 100,
     ) < 1e-6,
   );
+  assert.equal(ECONOMY.VITAL_CORE_HP_BONUS, 8);
+  assert.equal(ECONOMY.MIRROR_EMBLEM_SHIELD_HP, 6);
 
   const itemBody = createBody(0, 0);
   itemBody.moveSpeedMult = mods.moveSpeedMult;
   itemBody.incomingKbMult = mods.incomingKbMult;
   itemBody.postKbSlowDurationMult = mods.postKbSlowDurationMult;
-  assert.ok(Math.abs(getEffectiveMoveSpeed(itemBody, PHYSICS.MOVE_SPEED) - 8.8) < 1e-6);
+  assert.ok(Math.abs(getEffectiveMoveSpeed(itemBody, PHYSICS.MOVE_SPEED) - 8 * 1.085) < 1e-6);
   applyKnockback(itemBody, 1, 0, PHYSICS.KNOCKBACK_FORCE);
   assert.ok(Math.abs(itemBody.knockbackVelocity.x - PHYSICS.KNOCKBACK_FORCE * 0.75) < 1e-6);
 
-  // Sell item + buy/refund consumable
+  // Sell item + buy/refund/retain/sell active scroll consumables (locked in R1-R3, unlocked R4+)
   assert.equal(sellPassiveItem(econ, 'swift_boots').refund, 4);
-  assert.equal(buyConsumable(econ, 'emergency_potion').ok, true);
-  assert.equal(buyConsumable(econ, 'lava_walker').ok, false, 'Max 1 consumable per round');
-  assert.equal(refundConsumable(econ), 4);
+  assert.equal(buyConsumable(econ, 'flash_scroll', 1).ok, false, 'Scrolls must be locked in R1');
+  assert.equal(buyConsumable(econ, 'flash_scroll', 2).ok, false, 'Scrolls must be locked in R2');
+  assert.equal(buyConsumable(econ, 'flash_scroll', 3).ok, false, 'Scrolls must be locked in R3');
+  assert.equal(buyConsumable(econ, 'flash_scroll', 4).ok, true);
+  assert.equal(buyConsumable(econ, 'frenzy_scroll', 4).ok, false, 'Max 1 scroll held at a time');
+  assert.equal(refundConsumable(econ), 7);
+  // Ensure >=20G before settlement to test max savings bonus (+2G) alongside carried-over scroll
+  econ.gold += 11;
+  assert.equal(buyConsumable(econ, 'mirror_scroll', 4).ok, true);
 
-  // Round settlement & 6-round Bot shopper stress test
+  // Round settlement: unused scroll persists across rounds!
   const bd = settleRoundEconomy(econ, 1, {
     wonRound: true,
     damageDealt: 130,
     kills: 1,
     lavaExecutions: 1,
+    consumableUsed: false,
   });
   // R2 stipend (12) + dmg cap (6) + kill (3) + lavaExec (2) + win (3) + savings cap (2) = 28
   assert.equal(bd.total, 28);
   assert.equal(bd.lavaExecGold, 2);
+  assert.equal(econ.consumable, 'mirror_scroll', 'Unused scroll must persist into the next round');
+  assert.equal(sellConsumable(econ), 5, 'Carried-over 11G Mirror Scroll sells for 50% floored (5G)');
+  assert.equal(econ.consumable, null);
+
+  assert.equal(buyConsumable(econ, 'frenzy_scroll', 4).ok, true);
+  settleRoundEconomy(econ, 4, {
+    wonRound: false,
+    damageDealt: 0,
+    kills: 0,
+    lavaExecutions: 0,
+    consumableUsed: true,
+  });
+  assert.equal(econ.consumable, null, 'Used scroll must be cleared on round settlement');
 
   const botEcon = createInitialEconomyState();
+  assert.equal(SKILL_UNLOCK_COSTS.swap, 8);
+  assert.equal(SKILL_UNLOCK_COSTS.blink, 9);
+  assert.equal(ECONOMY.SIPHON_AMULET_CD, 4.0);
+  assert.equal(PASSIVE_ITEM_CATALOG.swift_boots.cost, 9);
+  assert.equal(PASSIVE_ITEM_CATALOG.vital_core.cost, 12);
+  assert.equal(PASSIVE_ITEM_CATALOG.mirror_emblem.cost, 14);
   for (let r = 1; r <= ECONOMY.TOTAL_ROUNDS; r++) {
     runBotShopAI(botEcon, 'high', r);
     assert.ok(botEcon.gold >= 0, 'Bot gold must never go negative');
     assert.ok(botEcon.items.length <= ECONOMY.MAX_PASSIVE_ITEMS);
+    if (r < ECONOMY.PASSIVE_ITEM_UNLOCK_ROUND) {
+      assert.equal(botEcon.items.length, 0, 'Bots must not buy passive items before Round 3');
+    }
+    assert.equal(botEcon.consumable, null, 'Live Bots must not purchase round consumables');
     if (r < ECONOMY.TOTAL_ROUNDS) {
       settleRoundEconomy(botEcon, r, {
         wonRound: r % 2 === 1,
         damageDealt: 85,
         kills: r % 2 === 1 ? 1 : 0,
         lavaExecutions: 0,
+        consumableUsed: false,
       });
     }
   }
@@ -611,6 +729,188 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   console.log(
     `[PASS] 10. 6-Round Economy verified (Bot R6 build: ${getOwnedSkills(botEcon).length} skills, ${botEcon.items.length} items, ${botEcon.gold}G left)!`,
   );
+}
+
+// 11. Active Scroll Consumables & Siphon Amulet 4s Internal Cooldown (MatchSimulation)
+{
+  const mkEmptyEnv = () => ({
+    getObstacles: () => [],
+    isPointOnIce: () => false,
+    getQuicksandAt: () => null,
+    getPortalPairs: () => [],
+  });
+
+  // 11a. Frenzy Scroll: Fireball CD drops to 0.3s for 3s
+  const eFrenzy = createInitialEconomyState();
+  eFrenzy.gold = 50;
+  buyConsumable(eFrenzy, 'frenzy_scroll', 4);
+  const simFrenzy = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -6, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eFrenzy },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 6, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simFrenzy.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, useConsumable: true, casts: [{ slotIndex: 0, targetX: 6, targetZ: 0 }] }]]));
+  assert.ok(Math.abs(simFrenzy.wizards[0].slotCooldowns[0] - 0.3) < 1e-6, 'Frenzy Scroll must set Fireball CD to 0.3s');
+  assert.equal(simFrenzy.wizards[0].consumableUsed, 'frenzy_scroll');
+
+  // 11b. Flamewalk Scroll: 1.6s, lava damage -> healing (capped at 16 HP) + move speed +35%
+  const eFlame = createInitialEconomyState();
+  eFlame.gold = 50;
+  buyConsumable(eFlame, 'flamewalk_scroll', 4);
+  const simFlame = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: 14, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eFlame },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: -4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simFlame.shrinkSim.currentRadius = 10;
+  simFlame.shrinkSim.targetRadius = 10;
+  simFlame.shrinkSim.stage = 4; // 32 DPS -> 51.2 raw lava dmg over 1.6s, must cap heal at +16 HP!
+  simFlame.wizards[0].hp = 40;
+  simFlame.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, useConsumable: true }]]));
+  assert.ok(simFlame.wizards[0].hp > 40, 'Flamewalk Scroll must convert lava damage into healing');
+  assert.ok(
+    Math.abs(getEffectiveMoveSpeed(simFlame.wizards[0], PHYSICS.MOVE_SPEED) - PHYSICS.MOVE_SPEED * 1.35) < 1e-6,
+    'Flamewalk Scroll must boost move speed by +35%',
+  );
+  for (let i = 0; i < 92; i++) {
+    simFlame.step(PHYSICS.FIXED_DT, new Map());
+  }
+  assert.ok(
+    Math.abs(simFlame.wizards[0].hp - 56) < 0.05,
+    `Flamewalk Scroll healing must cap at 16 HP (got ${simFlame.wizards[0].hp})`,
+  );
+
+  // 11c. Flash Scroll: Blocks next incoming projectile + 0.3s invuln
+  const eFlash = createInitialEconomyState();
+  eFlash.gold = 50;
+  buyConsumable(eFlash, 'flash_scroll', 4);
+  const simFlash = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -3, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eFlash },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 2, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simFlash.step(
+    PHYSICS.FIXED_DT,
+    new Map([
+      ['p1', { moveX: 0, moveZ: 0, useConsumable: true }],
+      ['p2', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: -3, targetZ: 0 }] }],
+    ]),
+  );
+  let blocked = false;
+  for (let i = 0; i < 60; i++) {
+    const evs = simFlash.step(PHYSICS.FIXED_DT, new Map());
+    if (evs.some((e) => e.type === 'flash_block')) {
+      blocked = true;
+      break;
+    }
+  }
+  assert.equal(blocked, true, 'Flash Scroll must block incoming enemy fireball');
+  assert.equal(simFlash.wizards[0].hp, simFlash.wizards[0].maxHp, 'Flash Scroll blocked hit must deal 0 damage');
+  assert.ok(simFlash.wizards[0].invulnTimer > 0.25, 'Flash Scroll block must grant 0.3s invuln');
+
+  // 11d. Mirror Scroll: Shared 2-charge pool (2 casts OR 1 hit + 1 cast OR 2 hits)
+  const eMirror = createInitialEconomyState();
+  eMirror.gold = 50;
+  buyConsumable(eMirror, 'mirror_scroll', 4);
+  const simMirror = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -5, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eMirror },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 5, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simMirror.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, useConsumable: true }]]));
+  assert.equal(simMirror.mirrorClones.length, 1, 'Mirror Scroll must summon 1 clone');
+  assert.equal(simMirror.mirrorClones[0].remainingCharges, 2);
+  simMirror.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: 5, targetZ: 0 }] }]]));
+  assert.equal(simMirror.projectiles.length, 2, 'Mirror clone must mimic the 1st skill cast');
+  assert.equal(simMirror.mirrorClones.length, 1, 'Mirror clone must stay alive after 1st cast (1 charge left)');
+  assert.equal(simMirror.mirrorClones[0].remainingCharges, 1);
+  // Check High-Bot aiming: mimicked fireball direction points toward enemy p2 (+X direction)
+  const mirrorFb = simMirror.projectiles[1];
+  assert.ok(mirrorFb.direction.x > 0.85, 'Mirror clone must aim toward the enemy using High-Bot precision');
+  simMirror.wizards[0].slotCooldowns[0] = 0;
+  simMirror.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: 5, targetZ: 0 }] }]]));
+  assert.equal(simMirror.projectiles.length, 4, 'Mirror clone must mimic the 2nd skill cast');
+  assert.equal(simMirror.mirrorClones.length, 0, 'Mirror clone must vanish after 2 charges');
+
+  // 11d-2. Mirror Clone shared charges: 1 enemy hit leaves 1 charge, then 1 cast shatters it!
+  const eMirrorHit = createInitialEconomyState();
+  eMirrorHit.gold = 50;
+  buyConsumable(eMirrorHit, 'mirror_scroll', 4);
+  const simMirrorHit = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eMirrorHit },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simMirrorHit.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, useConsumable: true }]]));
+  assert.equal(simMirrorHit.mirrorClones.length, 1);
+  const mc = simMirrorHit.mirrorClones[0];
+  simMirrorHit.step(PHYSICS.FIXED_DT, new Map([['p2', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: mc.x, targetZ: mc.z }] }]]));
+  for (let i = 0; i < 60; i++) {
+    simMirrorHit.step(PHYSICS.FIXED_DT, new Map());
+    if (mc.remainingCharges === 1) break;
+  }
+  assert.equal(mc.remainingCharges, 1, '1 enemy hit must leave Mirror Clone with 1 remaining charge');
+  assert.equal(simMirrorHit.mirrorClones.length, 1, 'Mirror Clone must survive 1st hit');
+  // Now 1 player cast consumes the 2nd charge and vanishes the clone
+  simMirrorHit.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: 4, targetZ: 0 }] }]]));
+  assert.equal(simMirrorHit.mirrorClones.length, 0, '1 hit + 1 cast must deplete Mirror Clone and vanish it');
+
+  // 11e. Siphon Amulet 4s unified internal cooldown
+  const eSiphon = createInitialEconomyState();
+  eSiphon.gold = 50;
+  buyPassiveItem(eSiphon, 'siphon_amulet', 3);
+  const simSiphon = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -2, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eSiphon },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 2, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simSiphon.wizards[0].hp = 50;
+  simSiphon.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: 2, targetZ: 0 }] }]]));
+  for (let i = 0; i < 40; i++) simSiphon.step(PHYSICS.FIXED_DT, new Map());
+  assert.ok(Math.abs(simSiphon.wizards[0].hp - 51.5) < 1e-4, 'First hit must trigger Siphon Amulet +1.5 HP');
+  assert.ok(simSiphon.wizards[0].siphonCooldown > 3.0, 'Siphon Amulet must enter 4s internal cooldown');
+  // Second hit within 4s must NOT heal
+  simSiphon.wizards[0].slotCooldowns[0] = 0;
+  simSiphon.step(PHYSICS.FIXED_DT, new Map([['p1', { moveX: 0, moveZ: 0, casts: [{ slotIndex: 0, targetX: 2, targetZ: 0 }] }]]));
+  for (let i = 0; i < 40; i++) simSiphon.step(PHYSICS.FIXED_DT, new Map());
+  assert.ok(Math.abs(simSiphon.wizards[0].hp - 51.5) < 1e-4, 'Second hit during 4s CD must NOT trigger Siphon heal');
+
+  // 11f. Pre-shrink 3-second warning event & radius prediction
+  const simWarn = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+      { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simWarn.shrinkSim.timeUntilNextShrink = 3.01;
+  assert.equal(simWarn.shrinkSim.getWarningRemaining(), 0);
+  const warnEvents = simWarn.step(PHYSICS.FIXED_DT, new Map());
+  assert.ok(simWarn.shrinkSim.getWarningRemaining() > 2.9 && simWarn.shrinkSim.getWarningRemaining() <= 3.0);
+  assert.ok(
+    warnEvents.some((e) => e.type === 'shrink_warning' && e.nextStage === 1 && Math.abs(e.nextRadius - 14.0) < 1e-6),
+    'MatchSimulation must emit shrink_warning exactly 3s before shrink',
+  );
+  console.log('[PASS] 11. Active Scrolls (R4 unlock), Siphon 4s CD, & 3s Shrink Warning verified!');
 }
 
 console.log('ALL PHASE 9 INVARIANTS VERIFIED.');

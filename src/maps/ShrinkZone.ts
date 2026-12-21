@@ -120,7 +120,30 @@ export class ShrinkZoneSimulation {
     }
     return x * x + z * z > this.currentRadius * this.currentRadius;
   }
+
+  /** Returns the target radius of the upcoming shrink stage (0 for Stage 5 continuous shrink). */
+  public getNextShrinkRadius(): number {
+    const nextStage = this.stage + 1;
+    if (this.continuousMode || nextStage >= SHRINK_ZONE.CONTINUOUS_START_STAGE) {
+      return 0;
+    }
+    if (nextStage === 1) return SHRINK_ZONE.STAGE1_RADIUS;
+    if (nextStage === 2) return SHRINK_ZONE.STAGE2_RADIUS;
+    return SHRINK_ZONE.STAGE2_RADIUS * Math.pow(SHRINK_ZONE.KEEP_RATIO, nextStage - 2);
+  }
+
+  /** Returns remaining countdown seconds in (0, 3.0] during the 3-second pre-shrink warning window, else 0. */
+  public getWarningRemaining(): number {
+    if (this.continuousMode) return 0;
+    if (this.timeUntilNextShrink > 0 && this.timeUntilNextShrink <= 3.0) {
+      return this.timeUntilNextShrink;
+    }
+    return 0;
+  }
 }
+
+const _warnGold = new THREE.Color(0xffd166);
+const _warnRed = new THREE.Color(0xff2a2a);
 
 const CIRCULAR_LAVA_VERTEX = `
   varying vec3 vWorldPos;
@@ -135,6 +158,7 @@ const CIRCULAR_LAVA_FRAGMENT = `
   uniform float uTime;
   uniform float uSafeRadius;
   uniform float uArenaRadius;
+  uniform float uWarning;
   varying vec3 vWorldPos;
 
   float hash(vec2 p) {
@@ -197,11 +221,14 @@ const CIRCULAR_LAVA_FRAGMENT = `
     // Soft glowing shoreline ember halo right along the safe radius boundary
     float shorelineHalo = exp(-pow((d - 0.05) * 2.1, 2.0));
     float emberPulse = 0.78 + 0.22 * sin(uTime * 4.2 + angle * 3.0);
+    float warnBlink = uWarning * (0.5 + 0.5 * sin(uTime * (10.0 + uWarning * 8.0)));
     col = mix(col, vec3(1.0, 0.55, 0.12), shorelineHalo * 0.65);
     col += vec3(1.0, 0.38, 0.06) * shorelineHalo * 0.42 * emberPulse;
+    col = mix(col, vec3(1.0, 0.18, 0.10), shorelineHalo * warnBlink * 0.78);
+    col += vec3(1.0, 0.85, 0.25) * shorelineHalo * warnBlink * 0.55;
 
     float bodyAlpha = mix(0.62, 0.90, smoothstep(0.25, 0.85, n));
-    float finalAlpha = innerFade * outerFade * max(bodyAlpha, shorelineHalo * 0.78);
+    float finalAlpha = innerFade * outerFade * max(bodyAlpha, shorelineHalo * (0.78 + warnBlink * 0.22));
     gl_FragColor = vec4(col, finalAlpha);
   }
 `;
@@ -216,6 +243,9 @@ export class ShrinkZoneView {
   private readonly lavaMat: THREE.ShaderMaterial;
   private readonly safeRing: THREE.Mesh;
   private readonly safeRingMat: THREE.MeshBasicMaterial;
+  private readonly nextSafeRing: THREE.Mesh;
+  private readonly nextSafeRingMat: THREE.MeshBasicMaterial;
+  private warnPhase = 0;
 
   constructor() {
     this.lavaMat = new THREE.ShaderMaterial({
@@ -225,6 +255,7 @@ export class ShrinkZoneView {
         uTime: { value: 0 },
         uSafeRadius: { value: PHYSICS.ARENA_RADIUS },
         uArenaRadius: { value: PHYSICS.ARENA_RADIUS },
+        uWarning: { value: 0 },
       },
       transparent: true,
       side: THREE.DoubleSide,
@@ -239,7 +270,7 @@ export class ShrinkZoneView {
     this.lavaDisc.position.y = 0.04;
     this.root.add(this.lavaDisc);
 
-    // Subtle soft glowing guide ring marking the exact safe radius
+    // Subtle soft glowing guide ring marking the exact safe radius (flashes urgently 3s before shrink)
     this.safeRingMat = new THREE.MeshBasicMaterial({
       color: 0xffd166,
       transparent: true,
@@ -248,18 +279,38 @@ export class ShrinkZoneView {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.safeRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.0, 96), this.safeRingMat);
+    this.safeRing = new THREE.Mesh(new THREE.RingGeometry(0.982, 1.0, 96), this.safeRingMat);
     this.safeRing.rotation.x = -Math.PI / 2;
     this.safeRing.position.y = 0.055;
     this.root.add(this.safeRing);
 
+    // Inner preview ring shown during the 3-second pre-shrink warning so players see the upcoming safe boundary
+    this.nextSafeRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.nextSafeRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1.0, 96), this.nextSafeRingMat);
+    this.nextSafeRing.rotation.x = -Math.PI / 2;
+    this.nextSafeRing.position.y = 0.058;
+    this.nextSafeRing.visible = false;
+    this.root.add(this.nextSafeRing);
+
     this.sync(SHRINK_ZONE.INITIAL_SAFE_RADIUS, 0);
   }
 
-  public sync(safeRadius: number, renderDt: number): void {
+  public sync(
+    safeRadius: number,
+    renderDt: number,
+    warningRemaining = 0,
+    nextSafeRadius = safeRadius,
+  ): void {
     const outer = PHYSICS.ARENA_RADIUS;
     const clampedSafe = THREE.MathUtils.clamp(safeRadius, 0, outer);
-    const hasDanger = outer - clampedSafe > 0.02;
+    const hasDanger = outer - clampedSafe > 0.02 || warningRemaining > 0;
 
     this.root.visible = hasDanger;
     if (!hasDanger) return;
@@ -267,10 +318,34 @@ export class ShrinkZoneView {
     this.lavaMat.uniforms.uTime.value += renderDt;
     this.lavaMat.uniforms.uSafeRadius.value = clampedSafe;
 
+    const warnRatio = warningRemaining > 0 ? THREE.MathUtils.clamp(1 - warningRemaining / 3.0, 0.15, 1.0) : 0;
+    this.lavaMat.uniforms.uWarning.value = warnRatio;
+
     const showRing = clampedSafe > 0.2;
     this.safeRing.visible = showRing;
     if (showRing) {
       this.safeRing.scale.setScalar(clampedSafe);
+      if (warnRatio > 0) {
+        const freq = 9.0 + warnRatio * 10.0;
+        this.warnPhase += renderDt * freq;
+        const blink = 0.5 + 0.5 * Math.sin(this.warnPhase);
+        this.safeRingMat.color.copy(_warnGold).lerp(_warnRed, 0.35 + blink * 0.65);
+        this.safeRingMat.opacity = 0.42 + blink * 0.56;
+      } else {
+        this.warnPhase = 0;
+        this.safeRingMat.color.copy(_warnGold);
+        this.safeRingMat.opacity = 0.45;
+      }
+    }
+
+    if (warnRatio > 0) {
+      const previewR = nextSafeRadius > 0.2 ? Math.min(nextSafeRadius, clampedSafe) : 1.1;
+      const blink = 0.5 + 0.5 * Math.sin(this.warnPhase + Math.PI * 0.5);
+      this.nextSafeRing.visible = true;
+      this.nextSafeRing.scale.setScalar(previewR);
+      this.nextSafeRingMat.opacity = 0.22 + blink * 0.48;
+    } else {
+      this.nextSafeRing.visible = false;
     }
   }
 }
