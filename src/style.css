@@ -254,6 +254,190 @@ canvas {
   box-shadow: 0 0 40px rgba(250, 204, 21, 0.2), 0 20px 50px rgba(0, 0, 0, 0.65);
 }
 
+/* Split-screen Victory Showcase: panel glides to the right so left half frames 3D champion close-up */
+.result-banner.showcase-right {
+  left: auto;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(560px, 47vw);
+  max-height: 88vh;
+  padding: 18px 22px;
+  background: rgba(10, 15, 28, 0.88);
+  animation: resultSlideIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes resultSlideIn {
+  from {
+    opacity: 0;
+    transform: translate(32px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+
+/* Minimalist Floating Pill for Slow-Mo Final K.O. & Pure Winner Pose Showcase */
+.hud-winner-pill {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 22px 11px 12px;
+  border-radius: 999px;
+  background: rgba(248, 250, 252, 0.94);
+  color: #0f172a;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  z-index: 24;
+  pointer-events: none;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+  animation: winnerPillPop 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hud-winner-pill.hidden {
+  display: none;
+}
+
+.hud-winner-pill::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--pill-accent, #facc15);
+}
+
+.hud-winner-pill.ko-mode {
+  background: rgba(15, 18, 30, 0.9);
+  color: #fff1f2;
+  border-color: rgba(248, 113, 113, 0.78);
+  box-shadow: 0 0 28px rgba(239, 68, 68, 0.42), 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.winner-pill-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2.5px solid var(--pill-accent, #facc15);
+  flex-shrink: 0;
+}
+
+.winner-pill-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.winner-pill-main {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+
+.winner-pill-sub {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.72;
+  margin-top: 2px;
+}
+
+@keyframes winnerPillPop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.victory-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(250, 204, 21, 0.6);
+  margin-bottom: 10px;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.22);
+}
+
+.victory-hero-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #facc15;
+}
+
+.victory-hero-meta {
+  text-align: left;
+  line-height: 1.2;
+}
+
+.victory-hero-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fef08a;
+}
+
+.victory-hero-pose {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+/* During victory close-up showcase, gently hide HUD clutter so the champion spotlight shines */
+#hud-ingame.victory-showcase .hud-bottom,
+#hud-ingame.victory-showcase .hud-left,
+#hud-ingame.victory-showcase .telemetry,
+#hud-ingame.victory-showcase .hud-spectate-bar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.hud-spectate-bar {
+  position: fixed;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  color: #bae6fd;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 15;
+  pointer-events: none;
+}
+
+@media (max-width: 920px) {
+  .result-banner.showcase-right {
+    left: 50%;
+    right: auto;
+    top: auto;
+    bottom: 16px;
+    transform: translateX(-50%);
+    width: min(640px, 94vw);
+    max-height: 54vh;
+  }
+}
+
 .result-title {
   font-size: 28px;
   font-weight: 800;
@@ -685,13 +869,218 @@ canvas {
 
 .menu-card {
   width: 100%;
-  max-width: 520px;
+  max-width: 480px;
   background: rgba(13, 19, 34, 0.92);
   border: 1px solid rgba(125, 211, 252, 0.32);
   border-radius: 18px;
-  padding: 30px 32px;
+  padding: 28px 30px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
   text-align: center;
+}
+
+.econ-hero-card {
+  max-width: 680px;
+}
+
+.quick-setup-card {
+  max-width: 900px;
+  padding: 18px 22px;
+}
+
+.quick-setup-block {
+  margin-bottom: 12px;
+}
+
+.quick-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+  letter-spacing: 0.3px;
+}
+
+.quick-hero-compact .hero-avatar-wrap {
+  width: 62px;
+  height: 62px;
+  margin-bottom: 4px;
+}
+
+.quick-hero-compact .hero-card {
+  padding: 6px 6px 7px;
+}
+
+.quick-map-picker {
+  justify-content: flex-start;
+  margin-bottom: 0;
+}
+
+.shop-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shop-hero-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.shop-hero-lock {
+  font-size: 10px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.hero-picker-section {
+  margin-bottom: 14px;
+}
+
+.hero-picker-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 8px;
+  letter-spacing: 0.3px;
+}
+
+.hero-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 6px 9px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.65);
+  border: 2px solid rgba(148, 163, 184, 0.24);
+  color: #f1f5f9;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.hero-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--hero-accent, #7dd3fc);
+  background: rgba(30, 41, 59, 0.92);
+}
+
+.hero-card.selected {
+  border-color: var(--hero-accent, #7dd3fc);
+  background: rgba(30, 41, 59, 0.96);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--hero-accent, #7dd3fc) 45%, transparent);
+}
+
+.hero-card:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.hero-avatar-wrap {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  margin-bottom: 6px;
+}
+
+.hero-card.selected .hero-avatar-wrap {
+  border-color: var(--hero-accent, #7dd3fc);
+}
+
+.hero-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.hero-selected-tag {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid var(--hero-accent, #7dd3fc);
+  color: var(--hero-accent, #7dd3fc);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.hero-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.hero-title {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.hp-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 2px solid #c084fc;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.hp-panel.in-danger .hp-avatar {
+  border-color: #f87171 !important;
+  box-shadow: 0 0 12px rgba(248, 113, 113, 0.7);
+}
+
+.intel-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.intel-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  flex-shrink: 0;
+}
+
+.sb-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sb-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  flex-shrink: 0;
 }
 
 .menu-badge {

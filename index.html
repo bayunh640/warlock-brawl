@@ -9,51 +9,73 @@
   <body>
     <div id="app"></div>
 
-    <!-- ===== Title Screen ===== -->
+    <!-- ===== Title Screen (Streamlined Main Menu) ===== -->
     <div id="screen-title" class="screen-overlay">
       <div class="menu-card">
         <div class="menu-badge">WARLOCK BRAWL · 3D ARENA</div>
         <h1 class="menu-title">术士之战</h1>
-        <p class="menu-subtitle">圆形竞技场 · 6 大特色地图 · 五大流派 16 法术自由配装 · 岩浆缩圈大乱斗</p>
-
-        <div id="title-map-picker" class="menu-map-picker">
-          <button data-map="map0" class="btn active" type="button">Map 0 · 平原</button>
-          <button data-map="map1" class="btn" type="button">Map 1 · 草地</button>
-          <button data-map="map2" class="btn" type="button">Map 2 · 石林</button>
-          <button data-map="map3" class="btn" type="button">Map 3 · 雪地</button>
-          <button data-map="map4" class="btn" type="button">Map 4 · 沙海</button>
-          <button data-map="map5" class="btn" type="button">Map 5 · 秘境</button>
-        </div>
-
-        <div id="title-loadout-preview" class="menu-loadout-preview"></div>
+        <p class="menu-subtitle">圆形竞技场 · 6 大特色地图 · 五大流派 16 法术 · 岩浆缩圈大乱斗</p>
 
         <div class="menu-buttons">
           <button id="menu-resume" class="menu-btn primary hidden" type="button">继续对局 [ESC]</button>
-          <button id="menu-return-main" class="menu-btn hidden" type="button">返回主菜单（修改技能配置）</button>
+          <button id="menu-return-main" class="menu-btn hidden" type="button">返回主菜单</button>
           <button id="menu-start" class="menu-btn primary" type="button">开始 6 回合经济赛（商店发育）</button>
-          <button id="menu-start-quick" class="menu-btn" type="button">快速自由对局（自选满技能 1 局）</button>
-          <button id="menu-loadout" class="menu-btn" type="button">技能配置（自由对局 4 格）</button>
+          <button id="menu-start-quick" class="menu-btn" type="button">快速自由对局（自选角色 · 地图 · 技能）</button>
           <button id="menu-settings" class="menu-btn" type="button">设置（自定义快捷键与音效）</button>
           <button id="menu-exit" class="menu-btn exit-btn" type="button" disabled title="暂未开放">退出游戏（暂未开放）</button>
         </div>
       </div>
     </div>
 
-    <!-- ===== Skill Loadout Modal (Pre-Match Only) ===== -->
-    <div id="modal-loadout" class="screen-overlay hidden">
-      <div class="modal-card">
+    <!-- ===== Economy Tournament Hero Select Modal (Locked Once Confirmed) ===== -->
+    <div id="modal-economy-hero" class="screen-overlay hidden">
+      <div class="modal-card econ-hero-card">
         <div class="modal-header">
-          <div class="modal-title">技能配置（进局前锁定）</div>
-          <button id="loadout-close" class="btn secondary" type="button">完成</button>
+          <div class="modal-title">6 回合经济赛 · 选择出战角色</div>
+          <button id="econ-hero-cancel" class="btn secondary" type="button">返回主菜单</button>
         </div>
+        <div class="modal-note">
+          请选择本场 6 回合经济赛的出战角色（其余 3 位 AI 娘自动作为本场对手）。<strong>一旦确认进入第 1 回合商店，本场经济赛全程锁定不可修改角色</strong>。
+        </div>
+        <div id="econ-hero-picker" class="hero-picker-section"></div>
+        <div class="modal-footer">
+          <button id="econ-hero-back" class="btn secondary" type="button">取消</button>
+          <button id="econ-hero-confirm" class="btn shop-fight-btn" type="button">确认出战 · 进入第 1 回合商店 ▶</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Quick Free Match Pre-Match Setup Modal (Hero + Map + Skill Loadout) ===== -->
+    <div id="modal-loadout" class="screen-overlay hidden">
+      <div class="modal-card quick-setup-card">
+        <div class="modal-header">
+          <div class="modal-title">快速自由对局 · 赛前配置</div>
+          <button id="loadout-close" class="btn secondary" type="button">返回主菜单</button>
+        </div>
+
+        <div id="quick-hero-picker" class="hero-picker-section quick-hero-compact"></div>
+
+        <div class="quick-setup-block">
+          <div class="quick-section-label">选择竞技场地图</div>
+          <div id="quick-map-picker" class="menu-map-picker quick-map-picker">
+            <button data-map="map0" class="btn active" type="button">Map 0 · 平原</button>
+            <button data-map="map1" class="btn" type="button">Map 1 · 草地</button>
+            <button data-map="map2" class="btn" type="button">Map 2 · 石林</button>
+            <button data-map="map3" class="btn" type="button">Map 3 · 雪地</button>
+            <button data-map="map4" class="btn" type="button">Map 4 · 沙海</button>
+            <button data-map="map5" class="btn" type="button">Map 5 · 秘境</button>
+          </div>
+        </div>
+
+        <div class="quick-section-label">技能配置（进局前锁定）</div>
         <div class="modal-note">
           技能栏 1 固定为 <strong>火球术</strong>；技能树分为 <strong>火焰 / 奥术 / 冰霜 / 死亡 / 护卫</strong> 五大流派，<strong>每系最多选 1 个技能</strong>、总计选 4 个技能（<strong>左键长按技能槽可拖拽互换位置</strong>，进入对局后锁定不可修改）。
         </div>
         <div id="loadout-slots-row" class="loadout-slots-row"></div>
         <div id="skill-pool-grid" class="skill-pool-grid"></div>
         <div class="modal-footer">
-          <button id="loadout-reset" class="btn secondary" type="button">恢复默认配置</button>
-          <button id="loadout-confirm" class="btn active" type="button">确认配置</button>
+          <button id="loadout-reset" class="btn secondary" type="button">恢复默认技能</button>
+          <button id="loadout-confirm" class="btn shop-fight-btn" type="button">进入游戏 ▶</button>
         </div>
       </div>
     </div>
@@ -105,6 +127,7 @@
         <div class="shop-header">
           <div class="shop-header-left">
             <span id="shop-round-badge" class="menu-badge" style="margin-bottom: 0;">第 1 / 6 回合</span>
+            <span id="shop-hero-pill" class="shop-hero-pill"></span>
             <span id="shop-score-pill" class="shop-score-pill">比分 你 0 : 0 AI</span>
             <span id="shop-gold-pill" class="shop-gold-pill">💰 15 G</span>
             <span id="shop-map-pill" class="shop-map-pill">🎲 每回合随机地图</span>
@@ -188,6 +211,12 @@
           <span id="hud-gear-text" class="hud-gear-text"></span>
         </div>
 
+        <div id="hud-spectate-bar" class="panel hud-spectate-bar hidden">
+          👁️ 观战模式 · 你已出局 · 等待最终胜者决出...
+        </div>
+
+        <div id="hud-winner-pill" class="hud-winner-pill hidden"></div>
+
         <div class="panel telemetry" id="telemetry">
           <div>Map: <strong id="hud-map">map0 (平原竞技场)</strong></div>
           <div id="hud-terrain-row" style="display: none;">
@@ -207,7 +236,8 @@
       </div>
 
       <!-- Death Banner -->
-      <div id="death-banner" class="result-banner">
+      <div id="death-banner" class="result-banner showcase-right">
+        <div id="death-winner-badge" class="victory-hero-badge hidden"></div>
         <div id="death-title" class="result-title">你已阵亡</div>
         <div id="death-sub" class="result-sub">生命值已归零，角色不可操纵</div>
         <div id="death-scoreboard" class="round-scoreboard"></div>
@@ -218,7 +248,8 @@
       </div>
 
       <!-- Victory Banner -->
-      <div id="victory-banner" class="result-banner victory">
+      <div id="victory-banner" class="result-banner victory showcase-right">
+        <div id="victory-hero-badge" class="victory-hero-badge hidden"></div>
         <div id="victory-title" class="result-title">胜利！VICTORY</div>
         <div id="victory-sub" class="result-sub">你已击败 AI 术士，赢得本局胜利</div>
         <div class="victory-stats">
@@ -235,6 +266,7 @@
 
       <div class="hud-bottom">
         <div id="hp-panel" class="panel hp-panel">
+          <img id="hud-player-avatar" class="hp-avatar" src="./portraits/gemini_chan.jpg" alt="出战角色头像" />
           <span class="hp-label">HP</span>
           <div class="hp-track">
             <div class="hp-fill" id="hp-fill"></div>

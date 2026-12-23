@@ -302,9 +302,9 @@ export class Wizard implements PhysicsBody {
   private readonly spawnZ: number;
   public readonly displayLabel: string;
   private readonly palette: WizardColorPalette;
-  private readonly voxelArchetype: VoxelWizardArchetype;
+  public readonly voxelArchetype: VoxelWizardArchetype;
   private readonly defaultGltfUrl: string | null;
-  private readonly accentHex: number;
+  public readonly accentHex: number;
   private readonly gltfTintHex?: number;
   private readonly visualPivot = new THREE.Group();
   private readonly bodyContainer = new THREE.Group();
@@ -349,6 +349,7 @@ export class Wizard implements PhysicsBody {
   private hpCanvas: HTMLCanvasElement | null = null;
   private hpCtx: CanvasRenderingContext2D | null = null;
   private hpTexture: THREE.CanvasTexture | null = null;
+  private overheadSprite: THREE.Sprite | null = null;
   private lastRenderedHp = -1;
   private lastRenderedAlive = true;
 
@@ -359,6 +360,8 @@ export class Wizard implements PhysicsBody {
   private castAnimStyle: CastAnimStyle = 'sweep';
   private chargeProgress = 0;
   private deathFallProgress = 0;
+  private victoryActive = false;
+  private victoryElapsed = 0;
 
   constructor(options: WizardOptions) {
     this.id = options.id;
@@ -524,12 +527,14 @@ export class Wizard implements PhysicsBody {
     this.inputVelocity.copy(sim.inputVelocity);
     this.knockbackVelocity.copy(sim.knockbackVelocity);
     this.finalVelocity.copy(sim.finalVelocity);
-    this.facingAngle = sim.facingAngle;
+    if (!this.victoryActive) {
+      this.facingAngle = sim.facingAngle;
+    }
 
     this.hp = sim.hp;
     this.maxHp = sim.maxHp;
     this.alive = sim.alive;
-    this.inDangerZone = sim.inDangerZone;
+    this.inDangerZone = this.victoryActive ? false : sim.inDangerZone;
 
     this.isKnockedBack = sim.isKnockedBack;
     this.slowTimer = sim.slowTimer;
@@ -595,6 +600,8 @@ export class Wizard implements PhysicsBody {
     this.castAnimTimer = 0;
     this.chargeProgress = 0;
     this.deathFallProgress = 0;
+    this.victoryActive = false;
+    this.victoryElapsed = 0;
     this.visualPivot.rotation.set(0, this.facingAngle, 0);
     this.bodyContainer.position.set(0, 0, 0);
     this.bodyContainer.rotation.set(0, 0, 0);
@@ -610,6 +617,7 @@ export class Wizard implements PhysicsBody {
     }
     if (this.groundRingMesh) this.groundRingMesh.visible = true;
     if (this.chevronMesh) this.chevronMesh.visible = true;
+    if (this.overheadSprite) this.overheadSprite.visible = true;
     this.updateHasteIndicator(0);
     this.updateModelRig(0, 0, 0, 0, 0);
     this.redrawOverheadStatusBar();
@@ -705,6 +713,32 @@ export class Wizard implements PhysicsBody {
 
   public setChargeProgress(progress: number): void {
     this.chargeProgress = THREE.MathUtils.clamp(progress, 0, 1);
+  }
+
+  public setVictoryPose(active: boolean): void {
+    if (this.victoryActive === active) return;
+    this.victoryActive = active;
+    this.victoryElapsed = 0;
+    if (active) {
+      this.inDangerZone = false;
+      this.hitFlashTimer = 0;
+      this.chargeProgress = 0;
+      this.castAnimTimer = 0;
+      this.inputVelocity.set(0, 0, 0);
+      this.knockbackVelocity.set(0, 0, 0);
+      this.finalVelocity.set(0, 0, 0);
+    }
+    if (this.overheadSprite) this.overheadSprite.visible = !active;
+    if (this.chevronMesh) this.chevronMesh.visible = !active && this.alive;
+    if (active) {
+      if (this.slowRingMesh) this.slowRingMesh.visible = false;
+      if (this.chargeRingMesh) this.chargeRingMesh.visible = false;
+      if (this.reflectShieldGroup) this.reflectShieldGroup.visible = false;
+      if (this.swapShieldGroup) this.swapShieldGroup.visible = false;
+      if (this.iceArmorGroup) this.iceArmorGroup.visible = false;
+      if (this.hasteGroup) this.hasteGroup.visible = false;
+      for (const streak of this.hasteStreaks) streak.visible = false;
+    }
   }
 
   public activateReflectShield(duration: number = COMBAT.REFLECT_DURATION): void {
@@ -845,6 +879,37 @@ export class Wizard implements PhysicsBody {
     }
 
     this.visualPivot.rotation.y = this.facingAngle;
+
+    if (this.victoryActive) {
+      this.victoryElapsed += renderDt;
+      this.inDangerZone = false;
+      this.hitFlashTimer = 0;
+      if (!this.modelRig) {
+        // Celebratory bounce & gentle heroic sway fallback for GLB models
+        this.bodyContainer.position.y = Math.abs(Math.sin(this.victoryElapsed * 4.2)) * 0.14;
+        this.bodyContainer.rotation.set(0, Math.sin(this.victoryElapsed * 2.2) * 0.16, 0);
+      } else {
+        this.bodyContainer.position.y = 0;
+        this.bodyContainer.rotation.set(0, 0, 0);
+      }
+      this.bodyContainer.scale.set(1, 1, 1);
+      for (const mat of this.flashMaterials) {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+      }
+      if (this.staffCrystalMat) {
+        this.staffCrystalMat.emissiveIntensity = 1.65 + Math.sin(this.victoryElapsed * 5.2) * 0.45;
+      }
+      this.updateModelRig(renderDt, 0, 0, 0, 0);
+      if (this.chargeRingMesh) this.chargeRingMesh.visible = false;
+      if (this.slowRingMesh) this.slowRingMesh.visible = false;
+      if (this.reflectShieldGroup) this.reflectShieldGroup.visible = false;
+      if (this.swapShieldGroup) this.swapShieldGroup.visible = false;
+      if (this.iceArmorGroup) this.iceArmorGroup.visible = false;
+      if (this.hasteGroup) this.hasteGroup.visible = false;
+      for (const streak of this.hasteStreaks) streak.visible = false;
+      return;
+    }
 
     // Walk bobbing from active input movement (tuned cadence + subtle stride lift)
     const inputSpeed = Math.hypot(this.inputVelocity.x, this.inputVelocity.z);
@@ -1375,6 +1440,7 @@ export class Wizard implements PhysicsBody {
       knockLocalX,
       knockLocalZ,
       deathProgress,
+      victoryTime: this.victoryActive ? this.victoryElapsed : undefined,
     });
   }
 
@@ -1396,8 +1462,10 @@ export class Wizard implements PhysicsBody {
       depthTest: false,
     });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(0, 2.9, 0);
+    sprite.position.set(0, 3.28, 0);
     sprite.scale.set(2.55, 0.88, 1);
+    sprite.visible = !this.victoryActive;
+    this.overheadSprite = sprite;
     this.root.add(sprite);
 
     this.redrawOverheadStatusBar();

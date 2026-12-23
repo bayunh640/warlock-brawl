@@ -677,6 +677,33 @@ export class ParticleSystem {
     );
   }
 
+  public spawnVictorySparkle(x: number, y: number, z: number, accentHex: number): void {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 0.35 + Math.random() * 1.15;
+    const isGold = Math.random() > 0.45;
+    const hex = isGold ? 0xfde047 : accentHex;
+    const r = (((hex >> 16) & 0xff) / 255) * 2.1;
+    const g = (((hex >> 8) & 0xff) / 255) * 2.1;
+    const b = ((hex & 0xff) / 255) * 2.1;
+    const s = 0.42 + Math.random() * 0.48;
+    this.emitSpark(
+      x + Math.cos(angle) * dist,
+      y + Math.random() * 0.5,
+      z + Math.sin(angle) * dist,
+      -Math.sin(angle) * 0.9,
+      1.6 + Math.random() * 1.7,
+      Math.cos(angle) * 0.9,
+      s,
+      s,
+      s,
+      r,
+      g,
+      b,
+      0.7 + Math.random() * 0.55,
+      -0.35,
+    );
+  }
+
   public spawnFrostImpact(position: THREE.Vector3, isEnemy = false): void {
     const hotR = isEnemy ? 2.0 : 2.1, hotG = isEnemy ? 1.35 : 2.4, hotB = isEnemy ? 2.3 : 2.6;
     const midR = isEnemy ? 0.85 : 0.35, midG = isEnemy ? 0.85 : 1.65, midB = isEnemy ? 2.2 : 2.35;

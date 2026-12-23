@@ -1,8 +1,8 @@
 # 《术士之战》(Warlock Brawl) — 跨设备交接书 & 架构演进建议
 
-> **交接日期**：2026-12-21（v1.1.0）
-> **项目路径**：`warlock_brawl/`（已随仓打包 3 个专用 Agent Skills 至 `.agents/skills/`）
-> **当前版本状态**：v1.1.0，构建通过（`tsc --noEmit && vite build` 0 报错）、11 项物理/经济/卷轴/缩圈预警测试全绿、实机 4 人混战 `89~120 FPS`、0 控制台报错；完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
+> **交接日期**：2026-12-23（v1.2.0）
+> **项目路径**：`warlock-brawl/`（已随仓打包 3 个专用 Agent Skills 至 `.agents/skills/`）
+> **当前版本状态**：v1.2.0，构建通过（`tsc --noEmit && vite build` 0 报错）、物理/经济/卷轴/缩圈与胜负冻结测试全绿、0 控制台报错；完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -63,13 +63,15 @@ npm run sim:economy
   - 伤害构成：**直伤 61.8% vs 岩浆间接伤 38.2%**，**岩浆致死占比 66.6%**（成功脱离“站桩对轰”，回归原版术士之战体验）。
   - 技能胜率：**14 / 15 个技能严格收敛在 `22.2% ~ 30.3%`**；唯一偏低的是 AI 操控的纯战术技能 `移形换位`（`9.96%`，主因是 Bot 缺乏“换进岩浆”战术脑，详见第 5 节建议）。
 
-### 2.3 美术风格（已完成全场统一：2 头身体素 Q 版 + 浮空岛）
-- **决策背景**：此前尝试过 Tripo3D / Meshy 生成的高模二次元角色（压到 1.81 MB / 16k 面并在 Blender 5.2 绑了 9 根真头发骨骼），但在 45.7° 俯视角下细节噪点多、与低模地形割裂、后续扩展角色与召唤物成本高。参考高口碑独立竞技作品的 **2 头身体素 Q 版 + 明亮浮空岛 + 2D 精致立绘 UI** 方案后，主人已正式拍板转型体素风，**立绘部分等主人后续提供参考图再接入**。
-- **当前已落地体素资产**：
+### 2.3 美术风格（已完成：2.5 头身中世纪体素 Q 版 + 像素风动态表情 + 2D 头像）
+- **当前已落地体素与头像资产**：
   - [src/entities/models/VoxelMeshBuilder.ts](src/entities/models/VoxelMeshBuilder.ts)：面剔除 + 烘焙 4 级 MagicaVoxel 四角 AO + 方向明暗 + HDR 自发光分流编译器（零贴图、极低面数）。
-  - [src/entities/models/VoxelWizardBuilder.ts](src/entities/models/VoxelWizardBuilder.ts)：4 位高辨识度 2 头身体素 Q 版术士 + 任天堂式小跳步/挥杖/举杖/3 节甩尾刚体动画：
-    - 玩家 `neon_cat`（蓝紫渐变波浪发 + 猫耳 + 呆毛 + 发光四芒星发卡 + 左粉右金异色瞳 + 3 节猫尾 + 新月紫晶法杖）
-    - `bot-crimson`（黑金弯角火焰恶魔）、`bot-amber`（歪尖金边巫师帽星象师）、`bot-emerald`（精灵耳翡翠水晶冠贤者）
+  - [src/entities/models/VoxelWizardBuilder.ts](src/entities/models/VoxelWizardBuilder.ts) & [src/entities/models/VoxelFaceTexture.ts](src/entities/models/VoxelFaceTexture.ts)：4 位高辨识度 2.5 头身中世纪体素 AI 娘 + 40×31 像素风动态表情 + 手掌绑骨法杖/魔法书 + 专属胜利动作：
+    - `neon_cat`（Gemini 娘：星空大巫师帽双猫耳 + 3 节猫尾 + 新月法杖 + 小虎牙元气笑脸）
+    - `deepseek_chan`（DeepSeek 娘：航海家大巫师帽 + 鲸鳍耳 + 3 节蓝鲸大尾 + 漂流木提灯法杖）
+    - `claude_chan`（Claude 娘：太阳修道院毡帽 + 展开中世纪发光魔法书 Grimoire）
+    - `gpt_chan`（GPT 娘：白银骑士团法帽 + 龙角龙翼 + 3 节瓷白龙尾 + 白银六芒星法杖）
+  - `public/portraits/` & `docs/concept-sheets/`：4 张 1:1 专属角色头像与中世纪三视图设定稿。
   - [src/entities/models/VoxelPropsBuilder.ts](src/entities/models/VoxelPropsBuilder.ts)：体素 Q 版骷髅法师 & 骷髅战士、体素松树/橡树/雪松、体素石柱、体素沙海方尖碑、体素奥术晶柱、体素晶灯柱。
   - [src/maps/MapManager.ts](src/maps/MapManager.ts)：全部 6 张圆形地图升级为 **体素微倒角地砖 + 3D 浮空岛三层岩层裙边 + 22 块 `InstancedMesh` 环绕浮空碎岛 + 实例化草花/碎石**。
   - **可逆备份**：原有 16k `public/models/wizard.glb` 仍保留，游戏内设置面板支持实时热切换 `🧱 体素 Q 版` / `🎀 GLB 高精模`。
@@ -155,15 +157,8 @@ warlock_brawl/
   4. [src/ui/HudController.ts](src/ui/HudController.ts) — 标题页、技能配置、设置弹窗、技能栏与 Perf HUD；
   5. [src/main.ts](src/main.ts) — 从 4,283 行压回 ~1,100 行顶层协调器；同时 [Wizard.ts](src/entities/Wizard.ts) 已将 `WizardModelBuilder.ts`、`GLTFLoader`、`SkeletonUtils` 改为按需动态分包。
 
-### P1（主人已预告的下一步大亮点）：3D 体素 Q 版 + 2D 精致立绘 UI 融合
-- **为什么极值**：这是目前独立游戏最讨喜的组合——**局内 3D 体素 Q 版负责可爱、丝滑、0.1 秒辨识度；UI 2D 精致立绘负责颜值与角色魅力**。
-- **建议落地方式**：
-  1. 约定 `public/portraits/` 目录（如 `neon_cat.png`、`crimson_imp.png`、`amber_witch.png`、`emerald_sage.png`），统一用 `object-fit: cover` 圆形/圆角立绘框 + 阵营霓虹描边；在图片缺失时优雅降级为当前 SVG/色块头像，不破图。
-  2. **四大高光曝光位**：
-     - **标题页主视觉右侧 / 角色选择卡片**：展示玩家大立绘 + 角色台词气泡；
-     - **局内左下角状态头像**：血量低于 30% 或被岩浆灼烧时微微红闪/抖动；
-     - **回合商店 & 结算记分板**：4 名选手全部带立绘头像、本回合 MVP 皇冠特写；
-     - **右上角简易击杀播报（Kill Feed）**：`[Neon 头像] 🔥 岩浆绝杀 → [AI 绯红头像]`，爽感直接翻倍！
+### P1（✅ 核心已落地）：3D 体素 Q 版 + 2D 头像 UI 融合
+- 已落地 `public/portraits/` 4 位 AI 娘 1:1 头像，并接入经济赛选人弹窗、快速对局备战面板、商店顶栏、胜利胶囊与回合计分板；后续可继续拓展局内左下角受击动态立绘框与右上角击杀播报（Kill Feed）。
 
 ### P2（让浮空岛与“真·术士之战”爽感再上一个台阶）
 1. **镜头视距与浮空岛边缘呈现**：

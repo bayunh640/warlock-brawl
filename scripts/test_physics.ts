@@ -910,7 +910,43 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
     warnEvents.some((e) => e.type === 'shrink_warning' && e.nextStage === 1 && Math.abs(e.nextRadius - 14.0) < 1e-6),
     'MatchSimulation must emit shrink_warning exactly 3s before shrink',
   );
-  console.log('[PASS] 11. Active Scrolls (R4 unlock), Siphon 4s CD, & 3s Shrink Warning verified!');
+
+  // 11g. Multiplayer-ready settlement (wait for final kill) + immediate shrink freeze & lava immunity on round end
+  const simEnd = new MatchSimulation({
+    participants: [
+      { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: 16, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
+      { id: 'b1', displayLabel: 'B1', isPlayer: false, isEnemy: true, spawnX: 16, spawnZ: 1, slots: ['fireball', null, null, null, null], economy: null },
+      { id: 'b2', displayLabel: 'B2', isPlayer: false, isEnemy: true, spawnX: 16, spawnZ: -1, slots: ['fireball', null, null, null, null], economy: null },
+    ],
+    environment: mkEmptyEnv(),
+    stopWhenPlayerDies: false,
+  });
+  simEnd.shrinkSim.currentRadius = 10;
+  simEnd.shrinkSim.targetRadius = 10;
+  simEnd.shrinkSim.stage = 4; // 32 DPS => >0.53 dmg/tick
+  simEnd.shrinkSim.timeUntilNextShrink = 0.2;
+  // Kill player first while 2 bots remain alive: round must NOT settle yet!
+  simEnd.wizards[0].hp = 0.4;
+  simEnd.step(PHYSICS.FIXED_DT, new Map());
+  assert.equal(simEnd.wizards[0].alive, false, 'Player should die to lava');
+  assert.equal(simEnd.roundSettled, false, 'With stopWhenPlayerDies=false, round must wait for final kill');
+  // Now kill b1 so only b2 survives: round settles immediately!
+  simEnd.wizards[1].hp = 0.4;
+  const endEvents = simEnd.step(PHYSICS.FIXED_DT, new Map());
+  assert.equal(simEnd.roundSettled, true, 'Round must settle once final kill leaves <= 1 survivor');
+  assert.ok(endEvents.some((e) => e.type === 'round_ended'), 'Must emit round_ended after final kill');
+  const frozenRadius = simEnd.shrinkSim.currentRadius;
+  const frozenTimer = simEnd.shrinkSim.timeUntilNextShrink;
+  const winnerHpBefore = simEnd.wizards[2].hp;
+  // Step 120 ticks (2 seconds) AND attempt manual shrink: shrink must remain completely frozen & champion immune to lava!
+  simEnd.triggerManualShrink();
+  for (let i = 0; i < 120; i++) simEnd.step(PHYSICS.FIXED_DT, new Map());
+  assert.equal(simEnd.shrinkSim.currentRadius, frozenRadius, 'Shrink radius must freeze immediately after round_ended');
+  assert.equal(simEnd.shrinkSim.timeUntilNextShrink, frozenTimer, 'Shrink timer must freeze immediately after round_ended');
+  assert.equal(simEnd.wizards[2].hp, winnerHpBefore, 'Surviving champion must not take lava damage during victory showcase');
+  assert.equal(simEnd.wizards[2].inDangerZone, false, 'Champion inDangerZone must clear immediately on round_ended');
+
+  console.log('[PASS] 11. Active Scrolls (R4 unlock), Siphon 4s CD, 3s Shrink Warning, & Victory Freeze verified!');
 }
 
 console.log('ALL PHASE 9 INVARIANTS VERIFIED.');

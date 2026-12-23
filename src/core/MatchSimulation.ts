@@ -825,7 +825,9 @@ export class MatchSimulation {
 
   public triggerManualShrink(): CombatEvent {
     const wasContinuous = this.shrinkSim.continuousMode;
-    this.shrinkSim.triggerShrink();
+    if (!this.roundSettled) {
+      this.shrinkSim.triggerShrink();
+    }
     return {
       type: 'shrink_stage',
       stage: this.shrinkSim.stage,
@@ -847,7 +849,7 @@ export class MatchSimulation {
     };
 
     const player = this.wizards.find((w) => w.isPlayer) ?? null;
-    if (!this.roundSettled && (!player || player.alive)) {
+    if (!this.roundSettled && (!this.stopWhenPlayerDies || !player || player.alive)) {
       this.elapsed += dt;
     }
 
@@ -871,31 +873,34 @@ export class MatchSimulation {
     }
 
     // 1. Circular lava shrink zone + 3s pre-shrink warning + terrain destruction outside zone
-    const shrank = this.shrinkSim.step(dt);
-    if (shrank) {
-      this.warnedShrinkStage = -1;
-      emit({
-        type: 'shrink_stage',
-        stage: this.shrinkSim.stage,
-        targetRadius: this.shrinkSim.targetRadius,
-        currentRadius: this.shrinkSim.currentRadius,
-        continuousMode: this.shrinkSim.continuousMode,
-        dps: this.shrinkSim.getDamagePerSecond(),
-        manual: false,
-      });
-    } else {
-      const warnSec = this.shrinkSim.getWarningRemaining();
-      if (warnSec > 0 && this.warnedShrinkStage !== this.shrinkSim.stage) {
-        this.warnedShrinkStage = this.shrinkSim.stage;
+    // Immediately freeze shrinking as soon as the round is settled (victory / round end)
+    if (!this.roundSettled) {
+      const shrank = this.shrinkSim.step(dt);
+      if (shrank) {
+        this.warnedShrinkStage = -1;
         emit({
-          type: 'shrink_warning',
-          nextStage: this.shrinkSim.stage + 1,
-          nextRadius: this.shrinkSim.getNextShrinkRadius(),
-          secondsLeft: warnSec,
+          type: 'shrink_stage',
+          stage: this.shrinkSim.stage,
+          targetRadius: this.shrinkSim.targetRadius,
+          currentRadius: this.shrinkSim.currentRadius,
+          continuousMode: this.shrinkSim.continuousMode,
+          dps: this.shrinkSim.getDamagePerSecond(),
+          manual: false,
         });
+      } else {
+        const warnSec = this.shrinkSim.getWarningRemaining();
+        if (warnSec > 0 && this.warnedShrinkStage !== this.shrinkSim.stage) {
+          this.warnedShrinkStage = this.shrinkSim.stage;
+          emit({
+            type: 'shrink_warning',
+            nextStage: this.shrinkSim.stage + 1,
+            nextRadius: this.shrinkSim.getNextShrinkRadius(),
+            secondsLeft: warnSec,
+          });
+        }
       }
+      this.env.destroyTerrainOutsideZone?.(this.shrinkSim.currentRadius);
     }
-    this.env.destroyTerrainOutsideZone?.(this.shrinkSim.currentRadius);
 
     // 2. Step map hazards (e.g., toppling stone pillars in Map 2)
     if (this.env.stepHazards) {
@@ -910,7 +915,7 @@ export class MatchSimulation {
     const moveInputs = new Map<string, { x: number; z: number }>();
 
     for (const w of this.wizards) {
-      if (!w.alive) {
+      if (!w.alive || this.roundSettled) {
         moveInputs.set(w.id, { x: 0, z: 0 });
         continue;
       }
@@ -1421,7 +1426,7 @@ export class MatchSimulation {
     if (emitBurn) this.burnParticleTimer = 0;
 
     for (const w of this.wizards) {
-      if (!w.alive) {
+      if (!w.alive || this.roundSettled) {
         w.inDangerZone = false;
         continue;
       }
@@ -2476,6 +2481,14 @@ export class MatchSimulation {
     const shouldEnd = aliveCount <= 1 || (this.stopWhenPlayerDies && player !== undefined && !player.alive);
     if (shouldEnd) {
       this.roundSettled = true;
+      for (const survivor of this.wizards) {
+        if (!survivor.alive) continue;
+        survivor.inDangerZone = false;
+        survivor.inputVelocity.set(0, 0, 0);
+        survivor.knockbackVelocity.set(0, 0, 0);
+        survivor.finalVelocity.set(0, 0, 0);
+        survivor.isKnockedBack = false;
+      }
       emit({
         type: 'round_ended',
         rankingIds: this.getRanking().map((w) => w.id),

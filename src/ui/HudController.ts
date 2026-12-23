@@ -1,10 +1,13 @@
 import { BOT_DIFFICULTY_LABELS, type BotDifficulty } from '../ai/BotController.ts';
 import {
   DEFAULT_LOADOUT,
+  HERO_CATALOG,
+  HERO_LIST,
   PHYSICS,
   SKILL_CATALOG,
   SKILL_SCHOOLS,
   type ConfigurableSkillId,
+  type HeroId,
   type MapId,
   type SkillId,
 } from '../config/constants.ts';
@@ -51,11 +54,13 @@ export interface HudCallbacks {
   getMatchMode: () => 'economy' | 'quick';
   getScreenState: () => 'title' | 'shop' | 'playing';
   isAudioMuted: () => boolean;
-  onSelectTitleMap: (mapId: MapId) => void;
+  onSelectHero: (heroId: HeroId) => void;
+  onSelectQuickMap: (mapId: MapId) => void;
+  onConfirmEconomyHero: (heroId: HeroId) => void;
   onResumeGame: () => void;
   onReturnToTitle: () => void;
   onStartPrimary: () => void;
-  onStartQuick: () => void;
+  onLaunchQuickGame: () => void;
   onToggleAudioMute: () => void;
   onToggleBloom: () => void;
   onToggleShadows: () => void;
@@ -84,6 +89,7 @@ export interface HudUpdateSnapshot {
   clashCount: number;
   reflectCount: number;
   swapRecastReady?: boolean;
+  roundSettled?: boolean;
 }
 
 /**
@@ -93,17 +99,18 @@ export interface HudUpdateSnapshot {
 export class HudController {
   // Screen & Modal DOM
   private readonly screenTitle = document.getElementById('screen-title');
+  private readonly modalEconomyHero = document.getElementById('modal-economy-hero');
   private readonly modalLoadout = document.getElementById('modal-loadout');
   private readonly modalSettings = document.getElementById('modal-settings');
   private readonly hudIngame = document.getElementById('hud-ingame');
 
-  private readonly titleMapPicker = document.getElementById('title-map-picker');
-  private readonly titleLoadoutPreview = document.getElementById('title-loadout-preview');
+  private readonly econHeroPicker = document.getElementById('econ-hero-picker');
+  private readonly quickHeroPicker = document.getElementById('quick-hero-picker');
+  private readonly quickMapPicker = document.getElementById('quick-map-picker');
   private readonly menuResumeBtn = document.getElementById('menu-resume');
   private readonly menuReturnMainBtn = document.getElementById('menu-return-main');
   private readonly menuStartBtn = document.getElementById('menu-start');
   private readonly menuStartQuickBtn = document.getElementById('menu-start-quick');
-  private readonly menuLoadoutBtn = document.getElementById('menu-loadout') as HTMLButtonElement | null;
   private readonly loadoutSlotsRow = document.getElementById('loadout-slots-row');
   private readonly skillPoolGrid = document.getElementById('skill-pool-grid');
   private readonly settingsKeybindsList = document.getElementById('settings-keybinds-list');
@@ -115,6 +122,8 @@ export class HudController {
 
   // In-game HUD DOM
   private readonly hudRoundBar = document.getElementById('hud-round-bar');
+  private readonly hudSpectateBar = document.getElementById('hud-spectate-bar');
+  private readonly hudWinnerPill = document.getElementById('hud-winner-pill');
   private readonly hudRoundText = document.getElementById('hud-round-text');
   private readonly hudScoreText = document.getElementById('hud-score-text');
   private readonly hudGoldText = document.getElementById('hud-gold-text');
@@ -135,11 +144,13 @@ export class HudController {
   private readonly hudToast = document.getElementById('hud-toast');
 
   public readonly deathBanner = document.getElementById('death-banner');
+  public readonly deathWinnerBadge = document.getElementById('death-winner-badge');
   public readonly deathTitle = document.getElementById('death-title');
   public readonly deathSub = document.getElementById('death-sub');
   public readonly deathScoreboard = document.getElementById('death-scoreboard');
   public readonly btnRespawn = document.getElementById('btn-respawn');
   public readonly victoryBanner = document.getElementById('victory-banner');
+  public readonly victoryHeroBadge = document.getElementById('victory-hero-badge');
   public readonly victoryTitle = document.getElementById('victory-title');
   public readonly victorySub = document.getElementById('victory-sub');
   public readonly victoryScoreboard = document.getElementById('victory-scoreboard');
@@ -149,6 +160,7 @@ export class HudController {
   public readonly vicSpecial = document.getElementById('vic-special');
 
   private readonly hpPanel = document.getElementById('hp-panel');
+  private readonly hudPlayerAvatar = document.getElementById('hud-player-avatar') as HTMLImageElement | null;
   private readonly hpFill = document.getElementById('hp-fill');
   private readonly hpText = document.getElementById('hp-text');
 
@@ -164,6 +176,7 @@ export class HudController {
   private skillSlotUis: SkillSlotUi[] = [];
   private consumableSlotUi: ConsumableSlotUi | null = null;
   private selectedLoadoutSlot = 1;
+  private pendingEconomyHero: HeroId = 'neon_cat';
   private listeningBindAction: BindAction | null = null;
   private toastTimeoutId = 0;
   private readonly detachLoadoutSwap: (() => void) | null = null;
@@ -182,29 +195,39 @@ export class HudController {
   }
 
   private bindEvents(): void {
-    this.titleMapPicker?.querySelectorAll<HTMLButtonElement>('button[data-map]').forEach((btn) => {
+    this.quickMapPicker?.querySelectorAll<HTMLButtonElement>('button[data-map]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.cb.onSelectTitleMap(btn.dataset.map as MapId);
+        this.cb.onSelectQuickMap(btn.dataset.map as MapId);
       });
     });
 
     this.menuResumeBtn?.addEventListener('click', () => this.cb.onResumeGame());
     this.menuReturnMainBtn?.addEventListener('click', () => this.cb.onReturnToTitle());
     this.menuStartBtn?.addEventListener('click', () => this.cb.onStartPrimary());
-    this.menuStartQuickBtn?.addEventListener('click', () => this.cb.onStartQuick());
-    this.menuLoadoutBtn?.addEventListener('click', () => this.openLoadoutModal());
+    this.menuStartQuickBtn?.addEventListener('click', () => this.openQuickSetupModal());
     document.getElementById('menu-settings')?.addEventListener('click', () => this.openSettingsModal());
     document.getElementById('exit-return')?.addEventListener('click', () => this.cb.onReturnToTitle());
 
-    // Loadout modal controls
-    document.getElementById('loadout-close')?.addEventListener('click', () => this.closeLoadoutModal());
-    document.getElementById('loadout-confirm')?.addEventListener('click', () => this.closeLoadoutModal());
+    // Economy hero-select modal controls
+    document.getElementById('econ-hero-cancel')?.addEventListener('click', () => this.closeEconomyHeroModal());
+    document.getElementById('econ-hero-back')?.addEventListener('click', () => this.closeEconomyHeroModal());
+    document.getElementById('econ-hero-confirm')?.addEventListener('click', () => {
+      const chosen = this.pendingEconomyHero;
+      this.closeEconomyHeroModal();
+      this.cb.onConfirmEconomyHero(chosen);
+    });
+
+    // Quick match pre-match setup modal controls (Hero + Map + Skill Loadout -> Launch)
+    document.getElementById('loadout-close')?.addEventListener('click', () => this.closeQuickSetupModal());
+    document.getElementById('loadout-confirm')?.addEventListener('click', () => {
+      this.closeQuickSetupModal();
+      this.cb.onLaunchQuickGame();
+    });
     document.getElementById('loadout-reset')?.addEventListener('click', () => {
       const s = this.cb.getSettings();
       s.loadout = [...DEFAULT_LOADOUT];
       savePersistedSettings(s);
-      this.renderLoadoutModal();
-      this.renderTitleScreenState();
+      this.renderQuickSetupModal();
     });
 
     // Settings modal controls
@@ -287,6 +310,7 @@ export class HudController {
     this.screenTitle?.classList.toggle('hidden', screen !== 'title');
     this.hudIngame?.classList.toggle('hidden', screen !== 'playing');
     if (screen !== 'title') {
+      this.modalEconomyHero?.classList.add('hidden');
       this.modalLoadout?.classList.add('hidden');
       this.modalSettings?.classList.add('hidden');
     }
@@ -305,6 +329,41 @@ export class HudController {
   public hideResultBanners(): void {
     this.deathBanner?.classList.remove('visible');
     this.victoryBanner?.classList.remove('visible');
+    this.hudIngame?.classList.remove('victory-showcase');
+    this.hudSpectateBar?.classList.add('hidden');
+    this.hudWinnerPill?.classList.add('hidden');
+  }
+
+  public setWinnerPill(
+    visible: boolean,
+    mode: 'ko' | 'winner' = 'winner',
+    html = '',
+    accentColor = '#facc15',
+  ): void {
+    if (!this.hudWinnerPill) return;
+    if (!visible) {
+      this.hudWinnerPill.classList.add('hidden');
+      return;
+    }
+    this.hudWinnerPill.classList.remove('hidden');
+    this.hudWinnerPill.classList.toggle('ko-mode', mode === 'ko');
+    this.hudWinnerPill.style.setProperty('--pill-accent', accentColor);
+    this.hudWinnerPill.innerHTML = html;
+  }
+
+  public setVictoryShowcase(active: boolean): void {
+    this.hudIngame?.classList.toggle('victory-showcase', active);
+    if (active) {
+      this.hudSpectateBar?.classList.add('hidden');
+    }
+  }
+
+  public setSpectateBanner(visible: boolean, text?: string): void {
+    if (!this.hudSpectateBar) return;
+    this.hudSpectateBar.classList.toggle('hidden', !visible);
+    if (visible && text) {
+      this.hudSpectateBar.textContent = text;
+    }
   }
 
   public setBotLobbyLabel(diff: BotDifficulty): void {
@@ -388,17 +447,113 @@ export class HudController {
       this.menuStartBtn.classList.toggle('primary', !paused);
     }
     if (this.menuStartQuickBtn) this.menuStartQuickBtn.classList.toggle('hidden', paused);
-    if (this.menuLoadoutBtn) {
-      this.menuLoadoutBtn.disabled = paused;
-      this.menuLoadoutBtn.textContent = paused
-        ? '技能配置（请先返回主菜单修改）'
-        : '技能配置（自由对局 4 格）';
+
+    // Sync in-game HUD portrait with the currently selected hero
+    const activeHero = HERO_CATALOG[s.selectedHero] ?? HERO_LIST[0];
+    if (this.hudPlayerAvatar) {
+      this.hudPlayerAvatar.src = activeHero.portraitUrl;
+      this.hudPlayerAvatar.style.borderColor = activeHero.tagColor;
     }
 
-    // Hide title map picker while paused inside 6-round economy mode (maps are random per round)
-    this.titleMapPicker?.classList.toggle('hidden', paused && mode === 'economy');
+    // Keep open setup modals visually synced when hero/map changes
+    if (this.modalLoadout && !this.modalLoadout.classList.contains('hidden')) {
+      this.renderQuickSetupModal();
+    }
+    if (this.modalEconomyHero && !this.modalEconomyHero.classList.contains('hidden')) {
+      this.renderEconomyHeroModal();
+    }
+  }
 
-    this.titleMapPicker?.querySelectorAll<HTMLButtonElement>('button[data-map]').forEach((btn) => {
+  private renderHeroPickerGrid(
+    container: HTMLElement | null,
+    selectedHeroId: HeroId,
+    labelText: string,
+    onPick: (heroId: HeroId) => void,
+  ): void {
+    if (!container) return;
+    const activeHero = HERO_CATALOG[selectedHeroId] ?? HERO_LIST[0];
+    container.innerHTML = '';
+
+    const heading = document.createElement('div');
+    heading.className = 'hero-picker-label';
+    heading.textContent = labelText;
+    container.appendChild(heading);
+
+    const grid = document.createElement('div');
+    grid.className = 'hero-picker-grid';
+    for (const hero of HERO_LIST) {
+      const selected = hero.id === activeHero.id;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `hero-card ${selected ? 'selected' : ''}`;
+      card.dataset.hero = hero.id;
+      card.style.setProperty('--hero-accent', hero.tagColor);
+      card.innerHTML = `
+        <div class="hero-avatar-wrap">
+          <img class="hero-avatar-img" src="${hero.portraitUrl}" alt="${hero.name}" />
+          ${selected ? '<span class="hero-selected-tag">出战</span>' : ''}
+        </div>
+        <div class="hero-name">${hero.name}</div>
+        <div class="hero-title">${hero.title}</div>
+      `;
+      card.onclick = () => onPick(hero.id);
+      grid.appendChild(card);
+    }
+    container.appendChild(grid);
+  }
+
+  public openEconomyHeroModal(): void {
+    this.pendingEconomyHero = this.cb.getSettings().selectedHero;
+    this.modalEconomyHero?.classList.remove('hidden');
+    this.renderEconomyHeroModal();
+  }
+
+  public closeEconomyHeroModal(): void {
+    this.modalEconomyHero?.classList.add('hidden');
+  }
+
+  private renderEconomyHeroModal(): void {
+    const activeHero = HERO_CATALOG[this.pendingEconomyHero] ?? HERO_LIST[0];
+    this.renderHeroPickerGrid(
+      this.econHeroPicker,
+      activeHero.id,
+      `已选出战：${activeHero.name} · ${activeHero.title}（确认后本场 6 回合经济赛锁定不可修改）`,
+      (heroId) => {
+        this.pendingEconomyHero = heroId;
+        if (!this.cb.isMatchPaused()) {
+          this.cb.onSelectHero(heroId);
+        }
+        this.renderEconomyHeroModal();
+      },
+    );
+  }
+
+  public openQuickSetupModal(): void {
+    if (this.cb.getScreenState() !== 'title' || this.cb.isMatchPaused()) return;
+    this.modalLoadout?.classList.remove('hidden');
+    this.renderQuickSetupModal();
+  }
+
+  public closeQuickSetupModal(): void {
+    this.modalLoadout?.classList.add('hidden');
+    this.renderTitleScreenState();
+  }
+
+  private renderQuickSetupModal(): void {
+    if (!this.loadoutSlotsRow || !this.skillPoolGrid) return;
+    const s = this.cb.getSettings();
+    const activeHero = HERO_CATALOG[s.selectedHero] ?? HERO_LIST[0];
+
+    this.renderHeroPickerGrid(
+      this.quickHeroPicker,
+      activeHero.id,
+      `选择出战角色：${activeHero.name} · ${activeHero.title}（其余 3 位自动作为本局对手）`,
+      (heroId) => {
+        this.cb.onSelectHero(heroId);
+      },
+    );
+
+    this.quickMapPicker?.querySelectorAll<HTMLButtonElement>('button[data-map]').forEach((btn) => {
       const m = btn.dataset.map as MapId;
       btn.classList.toggle('active', m === s.selectedMap && m === 'map0');
       btn.classList.toggle('map1-active', m === s.selectedMap && m === 'map1');
@@ -408,32 +563,6 @@ export class HudController {
       btn.classList.toggle('map5-active', m === s.selectedMap && m === 'map5');
     });
 
-    if (this.titleLoadoutPreview) {
-      const slots: SkillId[] = ['fireball', ...s.loadout];
-      const keys = [s.keybinds.slot0, s.keybinds.slot1, s.keybinds.slot2, s.keybinds.slot3, s.keybinds.slot4];
-      this.titleLoadoutPreview.innerHTML = slots
-        .map((id, i) => {
-          const def = SKILL_CATALOG[id];
-          return `<span class="preview-chip ${i === 0 ? 'fixed' : ''}">[${formatKeyCode(keys[i])}] ${def.name}</span>`;
-        })
-        .join('');
-    }
-  }
-
-  public openLoadoutModal(): void {
-    if (this.cb.getScreenState() !== 'title' || this.cb.isMatchPaused()) return;
-    this.modalLoadout?.classList.remove('hidden');
-    this.renderLoadoutModal();
-  }
-
-  public closeLoadoutModal(): void {
-    this.modalLoadout?.classList.add('hidden');
-    this.renderTitleScreenState();
-  }
-
-  private renderLoadoutModal(): void {
-    if (!this.loadoutSlotsRow || !this.skillPoolGrid) return;
-    const s = this.cb.getSettings();
     const allSlots: SkillId[] = ['fireball', ...s.loadout];
     const slotKeyCodes = [s.keybinds.slot0, s.keybinds.slot1, s.keybinds.slot2, s.keybinds.slot3, s.keybinds.slot4];
 
@@ -455,7 +584,7 @@ export class HudController {
         btn.title = '左键点击选中 · 左键长按拖拽互换技能位置';
         btn.addEventListener('click', () => {
           this.selectedLoadoutSlot = idx;
-          this.renderLoadoutModal();
+          this.renderQuickSetupModal();
         });
       }
       this.loadoutSlotsRow!.appendChild(btn);
@@ -526,8 +655,7 @@ export class HudController {
     }
 
     savePersistedSettings(s);
-    this.renderLoadoutModal();
-    this.renderTitleScreenState();
+    this.renderQuickSetupModal();
   }
 
   private swapLoadoutSlots(fromSlotIdx: number, toSlotIdx: number): void {
@@ -540,8 +668,7 @@ export class HudController {
     s.loadout[b] = tmp;
     this.selectedLoadoutSlot = toSlotIdx;
     savePersistedSettings(s);
-    this.renderLoadoutModal();
-    this.renderTitleScreenState();
+    this.renderQuickSetupModal();
   }
 
   public openSettingsModal(): void {
@@ -629,9 +756,14 @@ export class HudController {
     if (event.code !== 'Escape' || event.repeat) return;
     if (this.listeningBindAction) return;
 
+    if (this.modalEconomyHero && !this.modalEconomyHero.classList.contains('hidden')) {
+      event.preventDefault();
+      this.closeEconomyHeroModal();
+      return;
+    }
     if (this.modalLoadout && !this.modalLoadout.classList.contains('hidden')) {
       event.preventDefault();
-      this.closeLoadoutModal();
+      this.closeQuickSetupModal();
       return;
     }
     if (this.modalSettings && !this.modalSettings.classList.contains('hidden')) {
@@ -792,8 +924,10 @@ export class HudController {
     if (this.hudZone) {
       const rStr = snap.shrinkSim.currentRadius.toFixed(1);
       const dps = snap.shrinkSim.getDamagePerSecond();
-      const warnRem = snap.shrinkSim.getWarningRemaining();
-      if (snap.shrinkSim.continuousMode) {
+      const warnRem = snap.roundSettled ? 0 : snap.shrinkSim.getWarningRemaining();
+      if (snap.roundSettled) {
+        this.hudZone.textContent = `R=${rStr} | 缩圈已停止`;
+      } else if (snap.shrinkSim.continuousMode) {
         this.hudZone.textContent = `R=${rStr} | 持续缩圈 | ${dps.toFixed(1)}/s (+1/s)`;
       } else if (warnRem > 0) {
         this.hudZone.textContent = `⚠️ ${warnRem.toFixed(1)}s 后缩圈 | R=${rStr} | ${dps}/s`;
@@ -801,8 +935,8 @@ export class HudController {
         const nextSec = Math.max(0, snap.shrinkSim.timeUntilNextShrink).toFixed(1);
         this.hudZone.textContent = `R=${rStr} | ${nextSec}s | ${dps}/s`;
       }
-      this.hudZone.classList.toggle('zone-danger', p.inDangerZone);
-      this.hudZone.classList.toggle('zone-warning', !p.inDangerZone && warnRem > 0);
+      this.hudZone.classList.toggle('zone-danger', !snap.roundSettled && p.inDangerZone);
+      this.hudZone.classList.toggle('zone-warning', !snap.roundSettled && !p.inDangerZone && warnRem > 0);
     }
 
     if (this.hudSurface) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VISUALS } from '../config/constants.ts';
+import { HERO_CATALOG, VISUALS, type HeroId } from '../config/constants.ts';
 import {
   TURNAROUND_WIZARD_PALETTE,
   type WizardColorPalette,
@@ -11,8 +11,8 @@ import {
   type WizardRole,
 } from '../entities/Wizard.ts';
 
-type CastKey = 'neon_cat' | 'crimson_imp' | 'amber_witch' | 'emerald_sage';
-type ActionMode = 'idle' | 'walk' | 'charge' | 'knockback' | 'shields' | 'burn' | 'dead';
+type CastKey = HeroId;
+type ActionMode = 'idle' | 'walk' | 'charge' | 'knockback' | 'shields' | 'burn' | 'victory' | 'dead';
 
 export function mountTurnaroundPreview(container: HTMLElement): void {
   // Hide gameplay HUD overlays so the preview canvas occupies the full viewport cleanly
@@ -113,41 +113,41 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
         x: -2.45,
         z: 1.15,
         facing: 0.32,
-        label: 'Neon 猫娘',
-        palette: VISUALS.PLAYER_COLORS,
+        label: HERO_CATALOG.neon_cat.name,
+        palette: HERO_CATALOG.neon_cat.palette,
       },
       {
-        id: VISUALS.BOT_ROSTER[0].id,
+        id: 'preview-deepseek',
         role: 'bot',
-        archetype: 'crimson_imp',
+        archetype: 'deepseek_chan',
         x: 2.45,
         z: 1.15,
         facing: -0.32,
-        label: VISUALS.BOT_ROSTER[0].label,
-        palette: VISUALS.BOT_ROSTER[0].palette,
-        gltfTintHex: VISUALS.BOT_ROSTER[0].gltfTintHex,
+        label: HERO_CATALOG.deepseek_chan.name,
+        palette: HERO_CATALOG.deepseek_chan.palette,
+        gltfTintHex: HERO_CATALOG.deepseek_chan.gltfTintHex,
       },
       {
-        id: VISUALS.BOT_ROSTER[1].id,
+        id: 'preview-claude',
         role: 'bot',
-        archetype: 'amber_witch',
+        archetype: 'claude_chan',
         x: -0.95,
         z: -1.75,
         facing: 0.15,
-        label: VISUALS.BOT_ROSTER[1].label,
-        palette: VISUALS.BOT_ROSTER[1].palette,
-        gltfTintHex: VISUALS.BOT_ROSTER[1].gltfTintHex,
+        label: HERO_CATALOG.claude_chan.name,
+        palette: HERO_CATALOG.claude_chan.palette,
+        gltfTintHex: HERO_CATALOG.claude_chan.gltfTintHex,
       },
       {
-        id: VISUALS.BOT_ROSTER[2].id,
+        id: 'preview-gpt',
         role: 'bot',
-        archetype: 'emerald_sage',
+        archetype: 'gpt_chan',
         x: 1.05,
         z: -1.75,
         facing: -0.15,
-        label: VISUALS.BOT_ROSTER[2].label,
-        palette: VISUALS.BOT_ROSTER[2].palette,
-        gltfTintHex: VISUALS.BOT_ROSTER[2].gltfTintHex,
+        label: HERO_CATALOG.gpt_chan.name,
+        palette: HERO_CATALOG.gpt_chan.palette,
+        gltfTintHex: HERO_CATALOG.gpt_chan.gltfTintHex,
       },
     ];
     return spots.map((s) => {
@@ -171,18 +171,11 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
   function createStudioWizard(key: CastKey): Wizard {
     const isPlayer = key === 'neon_cat';
     const role: WizardRole = isPlayer ? 'player' : 'bot';
-    const rosterEntry =
-      key === 'crimson_imp'
-        ? VISUALS.BOT_ROSTER[0]
-        : key === 'amber_witch'
-          ? VISUALS.BOT_ROSTER[1]
-          : key === 'emerald_sage'
-            ? VISUALS.BOT_ROSTER[2]
-            : null;
-    const palette = rosterEntry ? rosterEntry.palette : TURNAROUND_WIZARD_PALETTE;
+    const hero = HERO_CATALOG[key];
+    const palette = key === 'neon_cat' ? TURNAROUND_WIZARD_PALETTE : hero.palette;
     let w: Wizard | null = null;
     w = new Wizard({
-      id: rosterEntry ? `studio-${rosterEntry.id}` : 'studio-neon',
+      id: `studio-${key}`,
       role,
       spawnX: 0,
       spawnZ: 0,
@@ -191,7 +184,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
       modelStyle,
       voxelArchetype: key,
       gltfUrl: activeGltfUrl(),
-      gltfTintHex: rosterEntry?.gltfTintHex,
+      gltfTintHex: hero.gltfTintHex,
       onModelLoaded: () => {
         if (w && w === studioWizard) {
           refreshStats();
@@ -287,9 +280,9 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
 
   const castBtns: Record<CastKey, HTMLButtonElement> = {
     neon_cat: document.createElement('button'),
-    crimson_imp: document.createElement('button'),
-    amber_witch: document.createElement('button'),
-    emerald_sage: document.createElement('button'),
+    deepseek_chan: document.createElement('button'),
+    claude_chan: document.createElement('button'),
+    gpt_chan: document.createElement('button'),
   };
 
   const setCast = (k: CastKey): void => {
@@ -306,10 +299,10 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
 
   (
     [
-      ['neon_cat', 'Neon 猫娘'],
-      ['crimson_imp', 'AI 绯红'],
-      ['amber_witch', 'AI 琥珀'],
-      ['emerald_sage', 'AI 翡翠'],
+      ['neon_cat', '⭐ Gemini 娘'],
+      ['deepseek_chan', '🐳 DeepSeek 娘'],
+      ['claude_chan', '🌻 Claude 娘'],
+      ['gpt_chan', '🐉 GPT 娘'],
     ] as const
   ).forEach(([k, label]) => {
     const b = castBtns[k];
@@ -349,6 +342,8 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
         if (w === arenaSquad[1]) w.activateReflectShield(99);
       } else if (next === 'burn') {
         w.inDangerZone = true;
+      } else if (next === 'victory') {
+        w.setVictoryPose(true);
       } else if (next === 'dead') {
         w.takeDamage(999);
       }
@@ -366,6 +361,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
       ['knockback', '击退倾斜'],
       ['shields', '护盾包裹'],
       ['burn', '岩浆红闪'],
+      ['victory', '🏆 胜利动作'],
       ['dead', '阵亡'],
     ] as const
   ).forEach(([k, label]) => {
@@ -440,8 +436,8 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
   const camBack = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
   const camArena = new THREE.PerspectiveCamera(45, 1, 0.1, 150);
 
-  const lookY = 1.18;
-  const dist = 6.55;
+  const lookY = 1.44;
+  const dist = 9.85;
   camFront.position.set(0, lookY + 0.08, dist);
   camFront.lookAt(0, lookY, 0);
 

@@ -566,6 +566,99 @@ export const SPAWNS = {
   ],
 } as const;
 
+export type HeroId = 'neon_cat' | 'deepseek_chan' | 'claude_chan' | 'gpt_chan';
+
+export interface HeroDefinition {
+  id: HeroId;
+  name: string;
+  title: string;
+  tagColor: string;
+  portraitUrl: string;
+  gltfTintHex?: number;
+  palette: {
+    robe: number;
+    robeAccent: number;
+    hat: number;
+    crystal: number;
+    ring: number;
+  };
+}
+
+export const HERO_LIST: readonly HeroDefinition[] = [
+  {
+    id: 'neon_cat',
+    name: 'Gemini 娘',
+    title: '星穹猫耳女巫',
+    tagColor: '#c084fc',
+    portraitUrl: './portraits/gemini_chan.jpg',
+    palette: {
+      robe: 0x2c325e,
+      robeAccent: 0xf2cb74,
+      hat: 0x262a4e,
+      crystal: 0xc084fc,
+      ring: 0xc084fc,
+    },
+  },
+  {
+    id: 'deepseek_chan',
+    name: 'DeepSeek 娘',
+    title: '深海航海旅法师',
+    tagColor: '#38bdf8',
+    portraitUrl: './portraits/deepseek_chan.jpg',
+    gltfTintHex: 0xbfe6ff,
+    palette: {
+      robe: 0x1f294a,
+      robeAccent: 0xc89f5d,
+      hat: 0x1f294a,
+      crystal: 0x7cf2ff,
+      ring: 0x0ea5e9,
+    },
+  },
+  {
+    id: 'claude_chan',
+    name: 'Claude 娘',
+    title: '太阳修道院大法师',
+    tagColor: '#fb923c',
+    portraitUrl: './portraits/claude_chan.jpg',
+    gltfTintHex: 0xfad8b6,
+    palette: {
+      robe: 0x2a221e,
+      robeAccent: 0xd6a556,
+      hat: 0x2a221e,
+      crystal: 0xffb84d,
+      ring: 0xf97316,
+    },
+  },
+  {
+    id: 'gpt_chan',
+    name: 'GPT 娘',
+    title: '白银圣殿龙裔魔导',
+    tagColor: '#e2e8f0',
+    portraitUrl: './portraits/gpt_chan.jpg',
+    gltfTintHex: 0xe6e4f7,
+    palette: {
+      robe: 0xefeff6,
+      robeAccent: 0x9ea0b8,
+      hat: 0xefeff6,
+      crystal: 0xa8e0ff,
+      ring: 0xe2e8f0,
+    },
+  },
+] as const;
+
+export const HERO_CATALOG: Record<HeroId, HeroDefinition> = Object.fromEntries(
+  HERO_LIST.map((h) => [h.id, h]),
+) as Record<HeroId, HeroDefinition>;
+
+export function getMatchHeroRoster(selectedHero: HeroId): {
+  playerHero: HeroDefinition;
+  botHeroes: HeroDefinition[];
+} {
+  const playerHero = HERO_CATALOG[selectedHero] ?? HERO_LIST[0];
+  const botHeroes = HERO_LIST.filter((h) => h.id !== playerHero.id);
+  return { playerHero, botHeroes };
+}
+
 export const VISUALS = {
   DEFAULT_WIZARD_GLTF_URL: './models/wizard.glb',
 
@@ -575,56 +668,29 @@ export const VISUALS = {
   CAMERA_SMOOTH_SPEED: 7.5,
   CAMERA_SHAKE_DECAY: 14,
 
-  PLAYER_COLORS: {
-    robe: 0x2563eb,
-    robeAccent: 0x60a5fa,
-    hat: 0x1d4ed8,
-    crystal: 0xff9f1c,
-    ring: 0x38bdf8,
-  },
-  BOT_COLORS: {
-    robe: 0x9f1239,
-    robeAccent: 0xfb7185,
-    hat: 0x881337,
-    crystal: 0xe879f9,
-    ring: 0xf43f5e,
-  },
+  PLAYER_COLORS: HERO_CATALOG.neon_cat.palette,
+  BOT_COLORS: HERO_CATALOG.deepseek_chan.palette,
   BOT_ROSTER: [
     {
-      id: 'bot-crimson',
-      label: 'AI 绯红',
-      gltfTintHex: 0xf4b8c8,
-      palette: {
-        robe: 0x9f1239,
-        robeAccent: 0xfb7185,
-        hat: 0x881337,
-        crystal: 0xe879f9,
-        ring: 0xf43f5e,
-      },
+      id: 'bot-deepseek',
+      heroId: 'deepseek_chan' as HeroId,
+      label: 'DeepSeek 娘',
+      gltfTintHex: HERO_CATALOG.deepseek_chan.gltfTintHex,
+      palette: HERO_CATALOG.deepseek_chan.palette,
     },
     {
-      id: 'bot-amber',
-      label: 'AI 琥珀',
-      gltfTintHex: 0xf8e2b2,
-      palette: {
-        robe: 0xb45309,
-        robeAccent: 0xfbbf24,
-        hat: 0x92400e,
-        crystal: 0xfde047,
-        ring: 0xf59e0b,
-      },
+      id: 'bot-claude',
+      heroId: 'claude_chan' as HeroId,
+      label: 'Claude 娘',
+      gltfTintHex: HERO_CATALOG.claude_chan.gltfTintHex,
+      palette: HERO_CATALOG.claude_chan.palette,
     },
     {
-      id: 'bot-emerald',
-      label: 'AI 翡翠',
-      gltfTintHex: 0xc4f0da,
-      palette: {
-        robe: 0x047857,
-        robeAccent: 0x34d399,
-        hat: 0x065f46,
-        crystal: 0x6ee7b7,
-        ring: 0x10b981,
-      },
+      id: 'bot-gpt',
+      heroId: 'gpt_chan' as HeroId,
+      label: 'GPT 娘',
+      gltfTintHex: HERO_CATALOG.gpt_chan.gltfTintHex,
+      palette: HERO_CATALOG.gpt_chan.palette,
     },
   ] as const,
   PLAYER_FIREBALL_COLORS: {

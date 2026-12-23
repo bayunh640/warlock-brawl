@@ -39,6 +39,7 @@ export type ShopTab = 'skills' | 'items' | 'consumables';
 export interface ShopOpponentIntel {
   id: string;
   displayLabel: string;
+  portraitUrl?: string;
   points: number;
   econ: ParticipantEconomyState;
 }
@@ -46,6 +47,9 @@ export interface ShopOpponentIntel {
 export interface ShopRenderContext {
   currentRound: number;
   standingText: string;
+  playerHeroName: string;
+  playerHeroPortraitUrl: string;
+  playerHeroAccent: string;
   playerEcon: ParticipantEconomyState;
   botDifficulty: BotDifficulty;
   opponents: ShopOpponentIntel[];
@@ -54,6 +58,7 @@ export interface ShopRenderContext {
 export interface ScoreboardParticipantView {
   id: string;
   displayLabel: string;
+  portraitUrl?: string;
   isPlayer: boolean;
   placement: number;
   directDmg: number;
@@ -81,6 +86,7 @@ export interface ShopUIHandlers {
 export class ShopUIController {
   private readonly modalShop = document.getElementById('modal-shop');
   private readonly shopRoundBadge = document.getElementById('shop-round-badge');
+  private readonly shopHeroPill = document.getElementById('shop-hero-pill');
   private readonly shopScorePill = document.getElementById('shop-score-pill');
   private readonly shopGoldPill = document.getElementById('shop-gold-pill');
   private readonly shopIncomeBar = document.getElementById('shop-income-bar');
@@ -198,6 +204,10 @@ export class ShopUIController {
 
     if (this.shopRoundBadge) {
       this.shopRoundBadge.textContent = `第 ${ctx.currentRound} / ${ECONOMY.TOTAL_ROUNDS} 回合`;
+    }
+    if (this.shopHeroPill) {
+      this.shopHeroPill.style.borderColor = ctx.playerHeroAccent;
+      this.shopHeroPill.innerHTML = `<img class="shop-hero-avatar" src="${ctx.playerHeroPortraitUrl}" alt="${ctx.playerHeroName}" /><span>${ctx.playerHeroName}</span><span class="shop-hero-lock">🔒 已锁定</span>`;
     }
     if (this.shopScorePill) {
       this.shopScorePill.textContent = ctx.standingText;
@@ -363,7 +373,10 @@ export class ShopUIController {
                 .join('/')
             : '无装备';
         const botConsText = b.consumable ? `·${CONSUMABLE_CATALOG[b.consumable].icon}` : '';
-        return `<div><strong>${opp.displayLabel} (${opp.points}分)</strong>：${botSkillsText} ｜ ${botItemsText}${botConsText}</div>`;
+        const avatarHtml = opp.portraitUrl
+          ? `<img class="intel-avatar" src="${opp.portraitUrl}" alt="" />`
+          : '';
+        return `<div class="intel-row">${avatarHtml}<span><strong>${opp.displayLabel} (${opp.points}分)</strong>：${botSkillsText} ｜ ${botItemsText}${botConsText}</span></div>`;
       });
       this.shopBotIntel.innerHTML = `<div style="margin-bottom:3px;"><strong>4 人混战对手情报 [${diffText} AI]（每回合前四积分 +4/+2/+1/+0）：</strong></div>${rows.join('')}`;
     }
@@ -550,10 +563,14 @@ export class ShopUIController {
       const badgeText = row.placement === 1 ? `🏆 #1${ptsSuffix}` : `#${row.placement}${ptsSuffix}`;
       const killText = row.lavaExecs > 0 ? `${row.kills} 🔥` : `${row.kills}`;
 
+      const avatarHtml = row.portraitUrl
+        ? `<img class="sb-avatar" src="${row.portraitUrl}" alt="" />`
+        : '';
+
       return `
         <div class="sb-card ${row.isPlayer ? 'player' : 'bot'}">
           <div class="sb-card-head">
-            <span class="sb-name">${row.displayLabel}</span>
+            <span class="sb-name-wrap">${avatarHtml}<span class="sb-name">${row.displayLabel}</span></span>
             <span class="sb-badge ${row.placement === 1 ? 'win' : ''}">${badgeText}</span>
           </div>
           <div class="sb-metrics">

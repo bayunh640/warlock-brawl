@@ -2,8 +2,10 @@ import type { BotDifficulty } from '../ai/BotController.ts';
 import {
   CONFIGURABLE_SKILL_IDS,
   DEFAULT_LOADOUT,
+  HERO_LIST,
   SKILL_CATALOG,
   type ConfigurableSkillId,
+  type HeroId,
   type MapId,
 } from './constants.ts';
 
@@ -37,6 +39,7 @@ export interface PersistedSettings {
   bloomEnabled: boolean;
   shadowsEnabled: boolean;
   characterStyle: CharacterVisualStyle;
+  selectedHero: HeroId;
 }
 
 export const DEFAULT_KEYBINDS: KeybindMap = {
@@ -103,6 +106,7 @@ export function loadPersistedSettings(): PersistedSettings {
     bloomEnabled: true,
     shadowsEnabled: true,
     characterStyle: 'voxel',
+    selectedHero: 'neon_cat',
   };
 
   if (typeof window === 'undefined' || !window.localStorage) {
@@ -156,6 +160,9 @@ export function loadPersistedSettings(): PersistedSettings {
       bloomEnabled: parsed.bloomEnabled !== false,
       shadowsEnabled: parsed.shadowsEnabled !== false,
       characterStyle: parsed.characterStyle === 'glb' ? 'glb' : 'voxel',
+      selectedHero: HERO_LIST.some((h) => h.id === parsed.selectedHero)
+        ? (parsed.selectedHero as HeroId)
+        : fallback.selectedHero,
     };
   } catch {
     return fallback;

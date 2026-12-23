@@ -92,6 +92,18 @@ export class CombatView {
     }
   }
 
+  public replaceWizards(wizards: Wizard[], playerId = 'player'): void {
+    for (const oldW of this.wizards.values()) {
+      this.scene.remove(oldW.root);
+    }
+    this.wizards.clear();
+    this.playerId = playerId;
+    for (const w of wizards) {
+      this.wizards.set(w.id, w);
+      this.scene.add(w.root);
+    }
+  }
+
   public resetShrinkView(radius: number): void {
     this.shrinkView.sync(radius, 0);
   }

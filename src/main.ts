@@ -8,9 +8,12 @@ import { SoundManager } from './audio/SoundManager.ts';
 import {
   MAP4_DESERT,
   MAP5_ARCANE,
+  HERO_CATALOG,
   PHYSICS,
   SPAWNS,
   VISUALS,
+  getMatchHeroRoster,
+  type HeroId,
   type MapId,
   type SkillId,
 } from './config/constants.ts';
@@ -53,6 +56,11 @@ import {
 
 type ScreenState = 'title' | 'shop' | 'playing';
 type MatchMode = 'economy' | 'quick';
+type FinishPhase = 'none' | 'ko_slowmo' | 'victory_pose' | 'scoreboard';
+
+const FINISH_KO_SLOWMO_DURATION = 1.55;
+const FINISH_KO_TIME_SCALE = 0.22;
+const FINISH_VICTORY_POSE_DURATION = 1.65;
 
 const MAP_CYCLE: MapId[] = ['map0', 'map1', 'map2', 'map3', 'map4', 'map5'];
 const MAP_DISPLAY_NAMES: Record<MapId, string> = {
@@ -64,6 +72,12 @@ const MAP_DISPLAY_NAMES: Record<MapId, string> = {
   map5: 'Map 5（秘境传送）',
 };
 const FFA_RANK_POINTS = [0, 4, 2, 1, 0] as const;
+const HERO_VICTORY_POSE_NAMES: Record<HeroId, string> = {
+  neon_cat: '星海元气雀跃',
+  deepseek_chan: '深海提灯领航致意',
+  claude_chan: '秘典轻展圣阳礼赞',
+  gpt_chan: '白银圣殿龙裔腾空',
+};
 
 class WarlockBrawlGame {
   private readonly container: HTMLElement;
@@ -83,9 +97,12 @@ class WarlockBrawlGame {
   private readonly hud: HudController;
   private readonly shopUI: ShopUIController;
 
-  private readonly playerVisual: Wizard;
-  private readonly botVisuals: Wizard[];
-  private readonly wizardVisuals: Wizard[];
+  private playerVisual!: Wizard;
+  private botVisuals: Wizard[] = [];
+  private wizardVisuals: Wizard[] = [];
+  private readonly wizardPortraitById = new Map<string, string>();
+  private readonly resolvedGltfUrl: string;
+  private readonly overrideModelStyle: 'voxel' | 'glb' | null;
   private sim!: MatchSimulation;
 
   // Ground aiming reticle & sightline
@@ -93,10 +110,22 @@ class WarlockBrawlGame {
   private readonly aimLine: THREE.Line;
   private readonly aimLinePositions = new Float32Array(6);
 
-  // Camera follow, title orbit & screen shake
+  // Camera follow, title orbit, victory close-up & screen shake
   private readonly cameraTarget = new THREE.Vector3(0, 0, 2);
+  private readonly victoryCamPos = new THREE.Vector3();
+  private readonly victoryLookAt = new THREE.Vector3();
+  private readonly victoryDesiredCamPos = new THREE.Vector3();
+  private readonly victoryDesiredLookAt = new THREE.Vector3();
   private cameraShakeIntensity = 0;
   private titleOrbitAngle = 0;
+  private finishPhase: FinishPhase = 'none';
+  private finishPhaseElapsed = 0;
+  private finishVictimWizard: Wizard | null = null;
+  private victoryFocusWizard: Wizard | null = null;
+  private pendingResultBanner: 'victory' | 'death' | null = null;
+  private pendingResultToast = '';
+  private victoryCamElapsed = 0;
+  private victorySparkleTimer = 0;
 
   // Fixed timestep accumulator (60Hz) + Hitstop freeze timer
   private accumulator = 0;
@@ -118,9 +147,11 @@ class WarlockBrawlGame {
   private matchPaused = false;
   private activeSkills: (SkillId | null)[];
   private roundEndedHandled = false;
+  private playerKillerLabel = '岩浆/环境';
 
   // 6-Round Economy Tournament state
   private currentRound = 1;
+  private economyHeroLocked = false;
   private economyRoundMaps: MapId[] = [...MAP_CYCLE];
   private playerEcon: ParticipantEconomyState = createInitialEconomyState();
   private botEcons: ParticipantEconomyState[] = [];
@@ -202,47 +233,17 @@ class WarlockBrawlGame {
     // 5. Aiming Reticle & Sightline
     this.aimLine = this.buildAimIndicators();
 
-    // 6. Visual Wizard Roster (4-Player FFA)
+    // 6. Visual Wizard Roster (4-Player AI-Girls FFA)
     const customModelUrl = new URLSearchParams(window.location.search).get('model');
-    const initialModelStyle =
-      customModelUrl && customModelUrl !== 'voxel' ? 'glb' : this.settings.characterStyle;
-    const resolvedGltfUrl =
+    this.overrideModelStyle =
+      customModelUrl && customModelUrl !== 'voxel' ? 'glb' : null;
+    this.resolvedGltfUrl =
       customModelUrl && customModelUrl !== 'glb' && customModelUrl !== 'voxel'
         ? customModelUrl
         : VISUALS.DEFAULT_WIZARD_GLTF_URL;
 
-    this.playerVisual = new Wizard({
-      id: 'player',
-      role: 'player',
-      spawnX: SPAWNS.PLAYER.x,
-      spawnZ: SPAWNS.PLAYER.z,
-      palette: VISUALS.PLAYER_COLORS,
-      label: '玩家',
-      modelStyle: initialModelStyle,
-      voxelArchetype: 'neon_cat',
-      gltfUrl: resolvedGltfUrl,
-    });
-
-    this.botVisuals = VISUALS.BOT_ROSTER.map(
-      (cfg, idx) =>
-        new Wizard({
-          id: cfg.id,
-          role: 'bot',
-          spawnX: SPAWNS.BOTS[idx].x,
-          spawnZ: SPAWNS.BOTS[idx].z,
-          palette: cfg.palette,
-          label: cfg.label,
-          modelStyle: initialModelStyle,
-          gltfTintHex: cfg.gltfTintHex,
-          gltfUrl: resolvedGltfUrl,
-        }),
-    );
-
-    this.wizardVisuals = [this.playerVisual, ...this.botVisuals];
+    this.buildHeroRosterVisuals(this.settings.selectedHero, false);
     this.botEcons = this.botVisuals.map(() => createInitialEconomyState());
-    for (const w of this.wizardVisuals) {
-      this.tournamentPoints.set(w.id, 0);
-    }
 
     // 7. CombatView + UI Controllers
     this.combatView = new CombatView(
@@ -256,18 +257,25 @@ class WarlockBrawlGame {
     this.shopUI = new ShopUIController({
       onReturnToTitle: () => this.returnToTitle(),
       onLaunchRound: () => this.launchEconomyRound(),
-      getRenderContext: () => ({
-        currentRound: this.currentRound,
-        standingText: this.getPlayerStandingText(),
-        playerEcon: this.playerEcon,
-        botDifficulty: this.settings.botDifficulty,
-        opponents: this.botVisuals.map((bot, idx) => ({
-          id: bot.id,
-          displayLabel: bot.displayLabel,
-          points: this.tournamentPoints.get(bot.id) ?? 0,
-          econ: this.botEcons[idx],
-        })),
-      }),
+      getRenderContext: () => {
+        const activeHero = HERO_CATALOG[this.settings.selectedHero];
+        return {
+          currentRound: this.currentRound,
+          standingText: this.getPlayerStandingText(),
+          playerHeroName: activeHero.name,
+          playerHeroPortraitUrl: activeHero.portraitUrl,
+          playerHeroAccent: activeHero.tagColor,
+          playerEcon: this.playerEcon,
+          botDifficulty: this.settings.botDifficulty,
+          opponents: this.botVisuals.map((bot, idx) => ({
+            id: bot.id,
+            displayLabel: bot.displayLabel,
+            portraitUrl: this.wizardPortraitById.get(bot.id),
+            points: this.tournamentPoints.get(bot.id) ?? 0,
+            econ: this.botEcons[idx],
+          })),
+        };
+      },
       onPlayerEconReplaced: (nextState) => {
         this.playerEcon = nextState;
       },
@@ -280,12 +288,17 @@ class WarlockBrawlGame {
       getMatchMode: () => this.matchMode,
       getScreenState: () => this.screenState,
       isAudioMuted: () => this.sound.isMuted(),
-      onSelectTitleMap: (mapId) => {
+      onSelectHero: (heroId: HeroId) => this.selectHero(heroId),
+      onSelectQuickMap: (mapId) => {
         this.settings.selectedMap = mapId;
         savePersistedSettings(this.settings);
         this.mapManager.loadMap(mapId);
         this.hud.renderTitleScreenState();
         this.hud.syncMapButtons(mapId);
+      },
+      onConfirmEconomyHero: (heroId: HeroId) => {
+        this.selectHero(heroId, true);
+        this.startEconomyTournament();
       },
       onResumeGame: () => this.resumeGame(),
       onReturnToTitle: () => this.returnToTitle(),
@@ -293,10 +306,10 @@ class WarlockBrawlGame {
         if (this.matchPaused && this.matchMode === 'quick') {
           this.startQuickGame();
         } else {
-          this.startEconomyTournament();
+          this.hud.openEconomyHeroModal();
         }
       },
-      onStartQuick: () => this.startQuickGame(),
+      onLaunchQuickGame: () => this.startQuickGame(),
       onToggleAudioMute: () => {
         this.settings.muted = this.sound.toggleMute();
         savePersistedSettings(this.settings);
@@ -473,6 +486,67 @@ class WarlockBrawlGame {
    * Match / Tournament Lifecycle & Screen State Machine
    * ========================================================================== */
 
+  private buildHeroRosterVisuals(heroId: HeroId, syncView = true): void {
+    const { playerHero, botHeroes } = getMatchHeroRoster(heroId);
+    const activeStyle = this.overrideModelStyle ?? this.settings.characterStyle;
+
+    this.playerVisual = new Wizard({
+      id: 'player',
+      role: 'player',
+      spawnX: SPAWNS.PLAYER.x,
+      spawnZ: SPAWNS.PLAYER.z,
+      palette: playerHero.palette,
+      label: `${playerHero.name} (你)`,
+      modelStyle: activeStyle,
+      voxelArchetype: playerHero.id,
+      gltfTintHex: playerHero.gltfTintHex,
+      gltfUrl: this.resolvedGltfUrl,
+    });
+
+    this.botVisuals = botHeroes.map(
+      (hero, idx) =>
+        new Wizard({
+          id: `bot-${hero.id}`,
+          role: 'bot',
+          spawnX: SPAWNS.BOTS[idx].x,
+          spawnZ: SPAWNS.BOTS[idx].z,
+          palette: hero.palette,
+          label: hero.name,
+          modelStyle: activeStyle,
+          voxelArchetype: hero.id,
+          gltfTintHex: hero.gltfTintHex,
+          gltfUrl: this.resolvedGltfUrl,
+        }),
+    );
+
+    this.wizardVisuals = [this.playerVisual, ...this.botVisuals];
+    this.wizardPortraitById.clear();
+    this.wizardPortraitById.set(this.playerVisual.id, playerHero.portraitUrl);
+    this.botVisuals.forEach((bot, idx) => {
+      this.wizardPortraitById.set(bot.id, botHeroes[idx].portraitUrl);
+    });
+
+    this.tournamentPoints.clear();
+    for (const w of this.wizardVisuals) {
+      this.tournamentPoints.set(w.id, 0);
+    }
+
+    if (syncView && this.combatView) {
+      this.combatView.replaceWizards(this.wizardVisuals, this.playerVisual.id);
+    }
+  }
+
+  private selectHero(heroId: HeroId, force = false): void {
+    if (!force && (this.matchPaused || this.economyHeroLocked)) return;
+    if (this.settings.selectedHero === heroId && !force) return;
+    this.settings.selectedHero = heroId;
+    savePersistedSettings(this.settings);
+    this.buildHeroRosterVisuals(heroId, true);
+    this.botEcons = this.botVisuals.map(() => createInitialEconomyState());
+    this.rebuildSimulation();
+    this.hud.renderTitleScreenState();
+  }
+
   private rebuildSimulation(): void {
     const isEcon = this.matchMode === 'economy';
     const participants: SimWizardParticipantConfig[] = [
@@ -509,7 +583,7 @@ class WarlockBrawlGame {
       participants,
       environment: this.simEnv,
       emitEvents: true,
-      stopWhenPlayerDies: true,
+      stopWhenPlayerDies: false,
     });
 
     // Initial visual sync from fresh simulation state
@@ -521,6 +595,15 @@ class WarlockBrawlGame {
 
     this.hitstopTimer = 0;
     this.roundEndedHandled = false;
+    this.playerKillerLabel = '岩浆/环境';
+    this.finishPhase = 'none';
+    this.finishPhaseElapsed = 0;
+    this.finishVictimWizard = null;
+    this.victoryFocusWizard = null;
+    this.pendingResultBanner = null;
+    this.pendingResultToast = '';
+    this.victoryCamElapsed = 0;
+    this.victorySparkleTimer = 0;
     this.hud.hideResultBanners();
     this.hud.setBotLobbyLabel(this.settings.botDifficulty);
   }
@@ -571,6 +654,7 @@ class WarlockBrawlGame {
   private returnToTitle(): void {
     this.screenState = 'title';
     this.matchPaused = false;
+    this.economyHeroLocked = false;
     this.input.setGameActive(false);
     this.shopUI.hide();
     this.rebuildSimulation();
@@ -584,10 +668,12 @@ class WarlockBrawlGame {
     this.matchMode = 'quick';
     this.screenState = 'playing';
     this.matchPaused = false;
+    this.economyHeroLocked = false;
     this.activeSkills = ['fireball', ...this.settings.loadout];
     this.input.setKeybinds(this.settings.keybinds);
 
     this.shopUI.hide();
+    this.hud.renderTitleScreenState();
     this.hud.setScreenVisibility('playing', 'quick');
     this.mapManager.loadMap(this.settings.selectedMap);
     this.rebuildSimulation();
@@ -615,6 +701,7 @@ class WarlockBrawlGame {
     this.hud.clearListeningRebind();
     this.matchMode = 'economy';
     this.matchPaused = false;
+    this.economyHeroLocked = true;
     this.currentRound = 1;
     this.economyRoundMaps = this.rollEconomyTournamentMaps();
     this.playerEcon = createInitialEconomyState();
@@ -625,6 +712,7 @@ class WarlockBrawlGame {
     for (let i = 0; i < this.botEcons.length; i++) {
       runBotShopAI(this.botEcons[i], this.settings.botDifficulty, 1);
     }
+    this.hud.renderTitleScreenState();
     this.openShopModal(true);
   }
 
@@ -677,7 +765,14 @@ class WarlockBrawlGame {
       this.playerEcon.lastBreakdown
     ) {
       if (this.playerEcon.lastBreakdown.roundNumber >= ECONOMY.TOTAL_ROUNDS) {
-        this.startEconomyTournament();
+        this.economyHeroLocked = false;
+        this.screenState = 'title';
+        this.matchPaused = false;
+        this.input.setGameActive(false);
+        this.hud.hideResultBanners();
+        this.hud.setScreenVisibility('title', 'economy');
+        this.hud.renderTitleScreenState();
+        this.hud.openEconomyHeroModal();
       } else {
         this.openShopModal(false);
       }
@@ -730,9 +825,74 @@ class WarlockBrawlGame {
   }
 
   private triggerManualShrink(): void {
+    if (this.sim.roundSettled) return;
     const ev = this.sim.triggerManualShrink();
     const fb = this.combatView.syncFromSimulation(this.sim, [ev], 0);
     for (const msg of fb.toasts) this.hud.showToast(msg);
+  }
+
+  private renderWinnerHeroBadge(el: HTMLElement | null, winner: Wizard, isPlayerWinner: boolean): void {
+    if (!el) return;
+    const hero = HERO_CATALOG[winner.voxelArchetype as HeroId] ?? HERO_CATALOG.neon_cat;
+    const poseName = HERO_VICTORY_POSE_NAMES[hero.id] ?? '胜利致意';
+    el.classList.remove('hidden');
+    el.style.borderColor = hero.tagColor;
+    el.innerHTML = `
+      <img class="victory-hero-avatar" src="${hero.portraitUrl}" alt="${hero.name}" style="border-color: ${hero.tagColor};" />
+      <div class="victory-hero-meta">
+        <div class="victory-hero-name">${isPlayerWinner ? '🏆 胜者特写' : '🏆 本局胜者'} · ${hero.name}</div>
+        <div class="victory-hero-pose">${hero.title} · 「${poseName}」</div>
+      </div>
+    `;
+  }
+
+  private enterVictoryPosePhase(): void {
+    this.finishPhase = 'victory_pose';
+    this.finishPhaseElapsed = 0;
+    this.victoryCamElapsed = 0;
+    this.victorySparkleTimer = 0;
+
+    if (this.pendingResultBanner === 'victory') {
+      this.sound.playVictory();
+    }
+
+    const winner = this.victoryFocusWizard;
+    for (const w of this.wizardVisuals) {
+      w.setVictoryPose(winner !== null && w === winner && w.alive);
+    }
+
+    if (winner && winner.alive) {
+      const hero = HERO_CATALOG[winner.voxelArchetype as HeroId] ?? HERO_CATALOG.neon_cat;
+      const poseName = HERO_VICTORY_POSE_NAMES[hero.id] ?? '胜利致意';
+      this.hud.setWinnerPill(
+        true,
+        'winner',
+        `<img class="winner-pill-avatar" src="${hero.portraitUrl}" alt="${hero.name}" />
+         <div class="winner-pill-text">
+           <div class="winner-pill-main">${hero.name} 获胜</div>
+           <div class="winner-pill-sub">${hero.title} · 「${poseName}」</div>
+         </div>`,
+        hero.tagColor,
+      );
+    } else {
+      this.enterScoreboardPhase();
+    }
+  }
+
+  private enterScoreboardPhase(): void {
+    this.finishPhase = 'scoreboard';
+    this.finishPhaseElapsed = 0;
+    this.hud.setWinnerPill(false);
+
+    if (this.pendingResultBanner === 'victory') {
+      this.hud.victoryBanner?.classList.add('visible');
+    } else if (this.pendingResultBanner === 'death') {
+      this.hud.deathBanner?.classList.add('visible');
+    }
+    if (this.pendingResultToast) {
+      this.hud.showToast(this.pendingResultToast);
+      this.pendingResultToast = '';
+    }
   }
 
   /* ============================================================================
@@ -748,10 +908,32 @@ class WarlockBrawlGame {
     const playerPlacement = placements.get(this.playerVisual.id) ?? 4;
     const playerWonRound = playerPlacement === 1;
 
-    const lastKillEv = [...events]
+    // Identify final KO victim & sole surviving champion for 3-phase cinematic finisher!
+    const finalKillEv = [...events]
       .reverse()
       .find((e): e is Extract<CombatEvent, { type: 'wizard_killed' }> => e.type === 'wizard_killed');
-    const killerLabel = lastKillEv?.killerLabel ?? '岩浆/环境';
+    const victimVis = finalKillEv
+      ? (this.wizardVisuals.find((w) => w.id === finalKillEv.wizardId) ?? null)
+      : null;
+
+    const winnerSim = ranking[0];
+    const winnerVis =
+      (winnerSim ? this.wizardVisuals.find((w) => w.id === winnerSim.id) : null) ?? this.playerVisual;
+
+    this.finishVictimWizard = victimVis;
+    this.victoryFocusWizard = winnerVis.alive ? winnerVis : null;
+    this.pendingResultBanner = playerWonRound ? 'victory' : 'death';
+    this.victoryCamPos.copy(this.camera.position);
+    this.victoryLookAt.set(this.cameraTarget.x, 0.8, this.cameraTarget.z);
+    this.hud.setVictoryShowcase(true);
+
+    const playerKillEv = [...events]
+      .reverse()
+      .find(
+        (e): e is Extract<CombatEvent, { type: 'wizard_killed' }> =>
+          e.type === 'wizard_killed' && e.wizardId === this.playerVisual.id,
+      );
+    const killerLabel = playerKillEv?.killerLabel ?? this.playerKillerLabel;
 
     if (this.matchMode === 'economy') {
       const roundEconSnapshots = new Map<string, ParticipantEconomyState>();
@@ -802,7 +984,7 @@ class WarlockBrawlGame {
       const rows = this.buildScoreboardRows(ranking, placements, roundEconSnapshots);
 
       if (playerWonRound) {
-        this.sound.playVictory();
+        this.renderWinnerHeroBadge(this.hud.victoryHeroBadge, winnerVis, true);
         if (this.hud.victoryTitle) {
           this.hud.victoryTitle.textContent = isFinale
             ? overallRank === 1
@@ -829,13 +1011,11 @@ class WarlockBrawlGame {
           completedRound,
           this.sim.elapsed,
         );
-        this.hud.victoryBanner?.classList.add('visible');
-        this.hud.showToast(
-          isFinale
-            ? `4 人 6 回合锦标赛结束！总排名 #${overallRank}（${overallPts}分）`
-            : `第 ${completedRound} 回合吃鸡！入账 +${gainedGold}G ${lavaNote}`,
-        );
+        this.pendingResultToast = isFinale
+          ? `4 人 6 回合锦标赛结束！总排名 #${overallRank}（${overallPts}分）`
+          : `第 ${completedRound} 回合吃鸡！入账 +${gainedGold}G ${lavaNote}`;
       } else {
+        this.renderWinnerHeroBadge(this.hud.deathWinnerBadge, winnerVis, false);
         const ptsGain = FFA_RANK_POINTS[playerPlacement] ?? 0;
         if (this.hud.deathTitle) {
           this.hud.deathTitle.textContent = isFinale
@@ -860,38 +1040,58 @@ class WarlockBrawlGame {
           completedRound,
           this.sim.elapsed,
         );
-        this.hud.deathBanner?.classList.add('visible');
-        this.hud.showToast(
-          isFinale
-            ? `4 人 6 回合锦标赛结束！总排名 #${overallRank}`
-            : `本回合排名 #${playerPlacement}，入账 +${gainedGold}G，按 [R] 进商店补强！`,
-        );
+        this.pendingResultToast = isFinale
+          ? `4 人 6 回合锦标赛结束！总排名 #${overallRank}`
+          : `本回合排名 #${playerPlacement}，入账 +${gainedGold}G，按 [R] 进商店补强！`;
       }
-      return;
+    } else {
+      // Quick Duel 4-Player FFA end
+      const rows = this.buildScoreboardRows(ranking, placements, null);
+      if (playerWonRound) {
+        this.renderWinnerHeroBadge(this.hud.victoryHeroBadge, winnerVis, true);
+        if (this.hud.victoryTitle) this.hud.victoryTitle.textContent = '4 人混战吃鸡！VICTORY';
+        if (this.hud.victorySub) this.hud.victorySub.textContent = '你已淘汰全部 3 名 AI 术士，成为最后赢家！';
+        if (this.hud.btnVictoryReplay) this.hud.btnVictoryReplay.textContent = '再来一局 [R]';
+        if (this.hud.vicTime) this.hud.vicTime.textContent = `${this.sim.elapsed.toFixed(1)}s`;
+        if (this.hud.vicHits) this.hud.vicHits.textContent = `${this.sim.hitsDealt}`;
+        if (this.hud.vicSpecial) {
+          this.hud.vicSpecial.textContent = `${this.sim.reflectCount} / ${this.sim.clashCount}`;
+        }
+        this.shopUI.renderRoundScoreboard(this.hud.victoryScoreboard, rows, null, this.sim.elapsed);
+        this.pendingResultToast = '你已击败全部 3 名 AI 术士！恭喜吃鸡！';
+      } else {
+        this.renderWinnerHeroBadge(this.hud.deathWinnerBadge, winnerVis, false);
+        if (this.hud.deathTitle) this.hud.deathTitle.textContent = `本局第 ${playerPlacement} 名`;
+        if (this.hud.deathSub) this.hud.deathSub.textContent = `被 ${killerLabel} 淘汰，生命值已归零`;
+        if (this.hud.btnRespawn) this.hud.btnRespawn.textContent = '重新开始 [R]';
+        this.shopUI.renderRoundScoreboard(this.hud.deathScoreboard, rows, null, this.sim.elapsed);
+        this.pendingResultToast = `玩家排名 #${playerPlacement}，按 [R] 重新开始本局。`;
+      }
     }
 
-    // Quick Duel 4-Player FFA end
-    const rows = this.buildScoreboardRows(ranking, placements, null);
-    if (playerWonRound) {
-      this.sound.playVictory();
-      if (this.hud.victoryTitle) this.hud.victoryTitle.textContent = '4 人混战吃鸡！VICTORY';
-      if (this.hud.victorySub) this.hud.victorySub.textContent = '你已淘汰全部 3 名 AI 术士，成为最后赢家！';
-      if (this.hud.btnVictoryReplay) this.hud.btnVictoryReplay.textContent = '再来一局 [R]';
-      if (this.hud.vicTime) this.hud.vicTime.textContent = `${this.sim.elapsed.toFixed(1)}s`;
-      if (this.hud.vicHits) this.hud.vicHits.textContent = `${this.sim.hitsDealt}`;
-      if (this.hud.vicSpecial) {
-        this.hud.vicSpecial.textContent = `${this.sim.reflectCount} / ${this.sim.clashCount}`;
-      }
-      this.shopUI.renderRoundScoreboard(this.hud.victoryScoreboard, rows, null, this.sim.elapsed);
-      this.hud.victoryBanner?.classList.add('visible');
-      this.hud.showToast('你已击败全部 3 名 AI 术士！恭喜吃鸡！');
+    // Phase 1: Decisive final kill -> Enter 0.22x Slow-Mo KO Close-Up on the defeated loser!
+    if (finalKillEv && victimVis) {
+      this.finishPhase = 'ko_slowmo';
+      this.finishPhaseElapsed = 0;
+      this.hitstopTimer = Math.min(this.hitstopTimer, 0.05);
+      const victimHero = HERO_CATALOG[victimVis.voxelArchetype as HeroId] ?? HERO_CATALOG.neon_cat;
+      const killTag = finalKillEv.lavaExecution
+        ? '🔥 熔岩终结'
+        : finalKillEv.killedByLava
+          ? '🌋 岩浆淘汰'
+          : '💥 决胜击杀';
+      this.hud.setWinnerPill(
+        true,
+        'ko',
+        `<img class="winner-pill-avatar" src="${victimHero.portraitUrl}" alt="${victimHero.name}" />
+         <div class="winner-pill-text">
+           <div class="winner-pill-main">${killTag} · ${finalKillEv.killerLabel} 击倒 ${finalKillEv.displayLabel}</div>
+           <div class="winner-pill-sub">FINAL K.O. · 慢动作击倒特写</div>
+         </div>`,
+        '#f87171',
+      );
     } else {
-      if (this.hud.deathTitle) this.hud.deathTitle.textContent = `本局第 ${playerPlacement} 名`;
-      if (this.hud.deathSub) this.hud.deathSub.textContent = `被 ${killerLabel} 淘汰，生命值已归零`;
-      if (this.hud.btnRespawn) this.hud.btnRespawn.textContent = '重新开始 [R]';
-      this.shopUI.renderRoundScoreboard(this.hud.deathScoreboard, rows, null, this.sim.elapsed);
-      this.hud.deathBanner?.classList.add('visible');
-      this.hud.showToast(`玩家排名 #${playerPlacement}，按 [R] 重新开始本局。`);
+      this.enterVictoryPosePhase();
     }
   }
 
@@ -913,6 +1113,7 @@ class WarlockBrawlGame {
       return {
         id: w.id,
         displayLabel: w.displayLabel,
+        portraitUrl: this.wizardPortraitById.get(w.id),
         isPlayer: w.isPlayer,
         placement: placements.get(w.id) ?? 4,
         directDmg: w.damageDealt,
@@ -990,28 +1191,39 @@ class WarlockBrawlGame {
       this.hud.showToast(msg);
     }
 
+    for (const ev of events) {
+      if (ev.type === 'wizard_killed' && ev.wizardId === this.playerVisual.id) {
+        this.playerKillerLabel = ev.killerLabel;
+        if (!this.sim.roundSettled && ev.aliveCount > 1) {
+          this.hud.showToast(
+            `你已被 ${ev.killerLabel} 淘汰！进入观战模式（剩余 ${ev.aliveCount} 人），等待最终胜者决出...`,
+          );
+        }
+      }
+    }
+
     if (events.some((e) => e.type === 'round_ended')) {
       this.handleRoundEnded(events);
     }
   }
 
-  private updateVisuals(alpha: number, renderDt: number): void {
+  private updateVisuals(alpha: number, renderDt: number, realDt = renderDt): void {
     this.combatView.updateVisuals(
       alpha,
       renderDt,
       this.sim.shrinkSim.currentRadius,
-      this.sim.shrinkSim.getWarningRemaining(),
+      this.sim.roundSettled ? 0 : this.sim.shrinkSim.getWarningRemaining(),
       this.sim.shrinkSim.getNextShrinkRadius(),
     );
     this.mapManager.updateVisuals(renderDt);
     this.particles.update(renderDt);
 
     const playing = this.screenState === 'playing';
-    this.reticleGroup.visible = playing && this.playerVisual.alive;
-    this.aimLine.visible = playing && this.playerVisual.alive;
+    this.reticleGroup.visible = playing && this.playerVisual.alive && !this.sim.roundSettled;
+    this.aimLine.visible = playing && this.playerVisual.alive && !this.sim.roundSettled;
 
     if (!playing) {
-      this.titleOrbitAngle += renderDt * 0.16;
+      this.titleOrbitAngle += realDt * 0.16;
       this.camera.position.set(
         Math.sin(this.titleOrbitAngle) * 24,
         24,
@@ -1021,43 +1233,143 @@ class WarlockBrawlGame {
       return;
     }
 
-    if (this.playerVisual.alive) {
-      const aimPoint = this.input.updateAimPoint(this.camera);
-      const clampedAim = clampPointToCircle(aimPoint.x, aimPoint.z, PHYSICS.ARENA_RADIUS);
-      this.reticleGroup.position.set(clampedAim.x, 0.04, clampedAim.z);
-      this.reticleGroup.rotation.y += renderDt * 2.5;
-
-      this.aimLinePositions[0] = this.playerVisual.root.position.x;
-      this.aimLinePositions[1] = 0.08;
-      this.aimLinePositions[2] = this.playerVisual.root.position.z;
-      this.aimLinePositions[3] = clampedAim.x;
-      this.aimLinePositions[4] = 0.08;
-      this.aimLinePositions[5] = clampedAim.z;
-      this.aimLine.geometry.attributes.position.needsUpdate = true;
+    // Advance 3-phase cinematic finisher timeline in real time (independent of slow-mo scale!)
+    if (this.finishPhase === 'ko_slowmo') {
+      this.finishPhaseElapsed += realDt;
+      if (this.finishPhaseElapsed >= FINISH_KO_SLOWMO_DURATION) {
+        this.enterVictoryPosePhase();
+      }
+    } else if (this.finishPhase === 'victory_pose') {
+      this.finishPhaseElapsed += realDt;
+      if (this.finishPhaseElapsed >= FINISH_VICTORY_POSE_DURATION) {
+        this.enterScoreboardPhase();
+      }
     }
 
-    const desiredTargetX = this.playerVisual.root.position.x * VISUALS.CAMERA_FOLLOW_FACTOR;
-    const desiredTargetZ = this.playerVisual.root.position.z * VISUALS.CAMERA_FOLLOW_FACTOR;
-    const camLerp = Math.min(1, renderDt * VISUALS.CAMERA_SMOOTH_SPEED);
-    this.cameraTarget.x += (desiredTargetX - this.cameraTarget.x) * camLerp;
-    this.cameraTarget.z += (desiredTargetZ - this.cameraTarget.z) * camLerp;
+    if (this.finishPhase === 'ko_slowmo' && this.finishVictimWizard) {
+      // Phase 1: Dramatic Slow-Mo K.O. Close-Up on the defeated final victim!
+      const victim = this.finishVictimWizard;
+      const vx = victim.root.position.x;
+      const vz = victim.root.position.z;
+      const orbit = 0.28 + this.finishPhaseElapsed * 0.16;
+      const dist = 5.6;
 
-    let shakeX = 0;
-    let shakeZ = 0;
-    if (this.cameraShakeIntensity > 0.005) {
-      shakeX = (Math.random() - 0.5) * 2 * this.cameraShakeIntensity;
-      shakeZ = (Math.random() - 0.5) * 2 * this.cameraShakeIntensity;
-      this.cameraShakeIntensity *= Math.exp(-VISUALS.CAMERA_SHAKE_DECAY * renderDt);
+      this.victoryDesiredLookAt.set(vx, 0.78, vz);
+      this.victoryDesiredCamPos.set(
+        vx + Math.sin(orbit) * dist,
+        2.45,
+        vz + Math.cos(orbit) * dist,
+      );
+
+      const camK = 1 - Math.exp(-realDt * 6.2);
+      this.victoryCamPos.lerp(this.victoryDesiredCamPos, camK);
+      this.victoryLookAt.lerp(this.victoryDesiredLookAt, camK);
+      this.camera.position.copy(this.victoryCamPos);
+      this.camera.lookAt(this.victoryLookAt);
+    } else if (
+      (this.finishPhase === 'victory_pose' || this.finishPhase === 'scoreboard') &&
+      this.victoryFocusWizard
+    ) {
+      // Phase 2 (centered full-screen close-up) -> Phase 3 (smooth slide to screen-left for right-side scoreboard)
+      const winner = this.victoryFocusWizard;
+      this.victoryCamElapsed += realDt;
+      const sway = Math.sin(this.victoryCamElapsed * 0.55) * 0.22;
+      const isScoreboard = this.finishPhase === 'scoreboard';
+      const dist = isScoreboard ? 5.55 : 5.15;
+      const sideOffset = isScoreboard ? 1.15 : 0.0;
+      const wx = winner.root.position.x;
+      const wz = winner.root.position.z;
+
+      // Smoothly turn the champion to face the close-up hero camera
+      const targetFacing = sway * 0.45;
+      const angleDiff = Math.atan2(
+        Math.sin(targetFacing - winner.facingAngle),
+        Math.cos(targetFacing - winner.facingAngle),
+      );
+      winner.facingAngle += angleDiff * Math.min(1, realDt * 7.5);
+
+      const rightX = Math.cos(sway);
+      const rightZ = -Math.sin(sway);
+      this.victoryDesiredLookAt.set(wx + rightX * sideOffset, 1.38, wz + rightZ * sideOffset);
+      this.victoryDesiredCamPos.set(
+        this.victoryDesiredLookAt.x + Math.sin(sway) * dist,
+        isScoreboard ? 2.3 : 2.18,
+        this.victoryDesiredLookAt.z + Math.cos(sway) * dist,
+      );
+
+      const camK = 1 - Math.exp(-realDt * 4.8);
+      this.victoryCamPos.lerp(this.victoryDesiredCamPos, camK);
+      this.victoryLookAt.lerp(this.victoryDesiredLookAt, camK);
+      this.camera.position.copy(this.victoryCamPos);
+      this.camera.lookAt(this.victoryLookAt);
+
+      // Spawn celebratory golden + hero-accent sparkles rising around the champion
+      this.victorySparkleTimer += realDt;
+      if (this.victorySparkleTimer >= 0.1) {
+        this.victorySparkleTimer = 0;
+        this.particles.spawnVictorySparkle(wx, 0.25, wz, winner.accentHex);
+      }
     } else {
-      this.cameraShakeIntensity = 0;
-    }
+      if (this.playerVisual.alive && !this.sim.roundSettled) {
+        this.hud.setSpectateBanner(false);
+        const aimPoint = this.input.updateAimPoint(this.camera);
+        const clampedAim = clampPointToCircle(aimPoint.x, aimPoint.z, PHYSICS.ARENA_RADIUS);
+        this.reticleGroup.position.set(clampedAim.x, 0.04, clampedAim.z);
+        this.reticleGroup.rotation.y += renderDt * 2.5;
 
-    this.camera.position.set(
-      this.cameraTarget.x + shakeX,
-      VISUALS.CAMERA_OFFSET_Y,
-      this.cameraTarget.z + VISUALS.CAMERA_OFFSET_Z + shakeZ,
-    );
-    this.camera.lookAt(this.cameraTarget.x + shakeX * 0.4, 0, this.cameraTarget.z + shakeZ * 0.4);
+        this.aimLinePositions[0] = this.playerVisual.root.position.x;
+        this.aimLinePositions[1] = 0.08;
+        this.aimLinePositions[2] = this.playerVisual.root.position.z;
+        this.aimLinePositions[3] = clampedAim.x;
+        this.aimLinePositions[4] = 0.08;
+        this.aimLinePositions[5] = clampedAim.z;
+        this.aimLine.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // Camera target: follow player while alive; smoothly follow remaining fighters during spectator mode
+      let focusX = this.playerVisual.root.position.x;
+      let focusZ = this.playerVisual.root.position.z;
+      if (!this.playerVisual.alive && !this.sim.roundSettled) {
+        const survivors = this.wizardVisuals.filter((w) => w.alive);
+        this.hud.setSpectateBanner(
+          true,
+          `👁️ 观战模式 · 你已出局 · 剩余存活 ${survivors.length}/${this.wizardVisuals.length} · 等待最终胜者决出...`,
+        );
+        if (survivors.length > 0) {
+          let sx = 0;
+          let sz = 0;
+          for (const s of survivors) {
+            sx += s.root.position.x;
+            sz += s.root.position.z;
+          }
+          focusX = sx / survivors.length;
+          focusZ = sz / survivors.length;
+        }
+      }
+
+      const desiredTargetX = focusX * VISUALS.CAMERA_FOLLOW_FACTOR;
+      const desiredTargetZ = focusZ * VISUALS.CAMERA_FOLLOW_FACTOR;
+      const camLerp = Math.min(1, renderDt * VISUALS.CAMERA_SMOOTH_SPEED);
+      this.cameraTarget.x += (desiredTargetX - this.cameraTarget.x) * camLerp;
+      this.cameraTarget.z += (desiredTargetZ - this.cameraTarget.z) * camLerp;
+
+      let shakeX = 0;
+      let shakeZ = 0;
+      if (this.cameraShakeIntensity > 0.005) {
+        shakeX = (Math.random() - 0.5) * 2 * this.cameraShakeIntensity;
+        shakeZ = (Math.random() - 0.5) * 2 * this.cameraShakeIntensity;
+        this.cameraShakeIntensity *= Math.exp(-VISUALS.CAMERA_SHAKE_DECAY * renderDt);
+      } else {
+        this.cameraShakeIntensity = 0;
+      }
+
+      this.camera.position.set(
+        this.cameraTarget.x + shakeX,
+        VISUALS.CAMERA_OFFSET_Y,
+        this.cameraTarget.z + VISUALS.CAMERA_OFFSET_Z + shakeZ,
+      );
+      this.camera.lookAt(this.cameraTarget.x + shakeX * 0.4, 0, this.cameraTarget.z + shakeZ * 0.4);
+    }
 
     const simPlayer = this.sim.wizardById.get(this.playerVisual.id)!;
     this.hud.updateInGameHud({
@@ -1075,6 +1387,7 @@ class WarlockBrawlGame {
       clashCount: this.sim.clashCount,
       reflectCount: this.sim.reflectCount,
       swapRecastReady: this.sim.hasActiveSwapOrb(this.playerVisual.id),
+      roundSettled: this.sim.roundSettled,
     });
   }
 
@@ -1092,15 +1405,18 @@ class WarlockBrawlGame {
         return;
       }
 
-      this.accumulator += frameDt;
+      const timeScale = this.finishPhase === 'ko_slowmo' ? FINISH_KO_TIME_SCALE : 1.0;
+      const scaledDt = frameDt * timeScale;
+
+      this.accumulator += scaledDt;
       while (this.accumulator >= PHYSICS.FIXED_DT) {
         this.fixedUpdate(PHYSICS.FIXED_DT);
         this.accumulator -= PHYSICS.FIXED_DT;
       }
       const alpha = this.accumulator / PHYSICS.FIXED_DT;
-      this.updateVisuals(alpha, frameDt);
+      this.updateVisuals(alpha, scaledDt, frameDt);
     } else {
-      this.updateVisuals(1, frameDt);
+      this.updateVisuals(1, frameDt, frameDt);
     }
 
     this.renderer.info.reset();

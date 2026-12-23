@@ -102,6 +102,8 @@ export interface WizardAnimInput {
   knockLocalZ: number;
   /** 0..1 eased death collapse progress. */
   deathProgress: number;
+  /** Elapsed seconds in victory celebration pose (>= 0 when celebrating, undefined otherwise). */
+  victoryTime?: number;
 }
 
 export interface WizardModelHandle {
