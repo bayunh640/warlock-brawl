@@ -1,8 +1,8 @@
 # 《术士之战》(Warlock Brawl) — 跨设备交接书 & 架构演进建议
 
-> **交接日期**：2026-12-23（v1.2.0）
+> **交接日期**：2026-12-24（v1.3.0）
 > **项目路径**：`warlock-brawl/`（已随仓打包 3 个专用 Agent Skills 至 `.agents/skills/`）
-> **当前版本状态**：v1.2.0，构建通过（`tsc --noEmit && vite build` 0 报错）、物理/经济/卷轴/缩圈与胜负冻结测试全绿、0 控制台报错；完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
+> **当前版本状态**：v1.3.0，构建通过（`tsc --noEmit && vite build` 0 报错）、物理/经济/卷轴/缩圈与胜负冻结测试全绿、CC0 真实采样音效全量解码 0 报错、一屏零滚动商店与根目录 `start.bat` 启动器均已验证；完整变更见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -28,7 +28,8 @@ npm run sim:economy
 **常用调试与预览入口**：
 - 正常进入游戏（标题页 -> 配置 4 技能 -> 开打）：`http://localhost:5173/`
 - 跳过标题页直接 4 人混战：`http://localhost:5173/?autostart=1`
-- 3D 角色三视图 & 4 人 45.7° 辨识度核验页：`http://localhost:5173/?preview=turnaround`
+- 3D 角色三视图 & 4 人 45.7° 辨识度核验页：`http://localhost:5173/?preview=turnaround`（亦可在游戏设置 → 开发者入口输入密码 `gemini` 直达）
+- 中世纪音效试听与声学体检台：`http://localhost:5173/?preview=sfx`（同样收纳于设置 → 开发者入口）
 - 强制指定 GLB 高精模对比：`http://localhost:5173/?model=glb`（或游戏内 **设置 → 角色画风** 一键热切换）
 
 > **内置项目技能（务必先看）**：仓内 `.agents/skills/` 已随仓附带 3 个专属 Skill，涉及对应领域请直接查阅：
@@ -98,7 +99,7 @@ warlock_brawl/
 └── src/
     ├── main.ts                          # [~1,100 行顶层协调器] 状态机/相机/后处理/60Hz 主循环调度
     ├── ai/BotController.ts              # 低/中/高级 Bot 战术 AI
-    ├── audio/SoundManager.ts            # 纯 Web Audio 程序化法术与受击音效
+    ├── audio/SoundManager.ts            # CC0 真实中世纪 RPG 采样驱动 Web Audio 引擎（含立体声/混响/动态击退重击/限幅总线）
     ├── config/
     │   ├── constants.ts                 # 全部物理/技能数值/地图参数/色板常量
     │   ├── economy.ts                   # 6 回合金币、升级曲线、装备与消耗品定义

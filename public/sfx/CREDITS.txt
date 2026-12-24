@@ -1,0 +1,16 @@
+# Warlock Brawl — CC0 Open-Source Medieval Fantasy Audio Credits
+
+All audio samples in `public/sfx/` are licensed under **CC0 1.0 Universal (Public Domain)**:
+
+1. **open-RPGFXS** (`vetyj2/open-RPGFXS`, GitHub, CC0 1.0 Universal)
+   - `fire_cast_1.wav`, `fire_cast_2.wav`, `fire_barrage.wav`, `fire_giant_cast.wav`
+   - `fire_hit.wav`, `fire_explode.wav`, `fire_explode_heavy.wav`, `meteor_boom.wav`
+   - `kb_hit_1.wav`, `kb_hit_2.wav`, `kb_smash_1.wav`, `kb_smash_2.wav`, `kb_smash_heavy.wav`
+   - `ice_cast.wav`, `ice_shatter_1.wav`, `ice_shatter_2.wav`, `ice_armor.wav`
+   - `arcane_zap_1.wav`, `arcane_zap_2.wav`, `shield_wave.wav`, `shadow_cast.wav`
+   - `slash_whoosh.wav`, `wind_blizzard.wav`, `rock_slam.wav`, `rock_hit.wav`, `heal_warm.wav`
+   *(Trimmed, resampled to 24 kHz mono PCM, and peak-normalized for fast web playback.)*
+
+2. **80 CC0 RPG SFX & 100 CC0 SFX** (by `rubberduck`, OpenGameArt.org, CC0 1.0 Universal)
+   - `spell_cast.ogg`, `fire_torch.ogg`, `scroll_book.ogg`, `wood_crack.ogg`, `parry_metal.ogg`
+   - `gong_ko.ogg`, `bell_warn.ogg`

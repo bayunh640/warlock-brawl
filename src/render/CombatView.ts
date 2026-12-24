@@ -540,52 +540,54 @@ export class CombatView {
         if (w && ev.animStyle !== 'none') {
           w.triggerCastFeedback(ev.animStyle);
         }
+        const pan = SoundManager.panFromWorldX(ev.x);
+        const gainScale = ev.isEnemy ? 0.72 : 1.0;
         switch (ev.skillId) {
           case 'fireball':
-            this.sound.playCast('fireball');
+            this.sound.playCast('fireball', pan, gainScale);
             break;
           case 'barrage':
-            this.sound.playCast('barrage_extra');
+            this.sound.playCast('barrage_extra', pan, gainScale);
             break;
           case 'giant_fireball':
-            this.sound.playCast('giant_fireball');
+            this.sound.playCast('giant_fireball', pan, gainScale);
             break;
           case 'ricochet':
-            this.sound.playCast('ricochet');
+            this.sound.playCast('ricochet', pan, gainScale);
             break;
           case 'reflect':
-            this.sound.playShieldActivate();
+            this.sound.playShieldActivate(pan);
             break;
           case 'blink':
-            this.sound.playBlink();
+            this.sound.playBlink(pan);
             break;
           case 'swap':
-            this.sound.playCast('swap_orb');
+            this.sound.playCast('swap_orb', pan, gainScale);
             break;
           case 'arcane_collapse':
-            this.sound.playCast('blackhole_orb');
+            this.sound.playCast('blackhole_orb', pan, gainScale);
             break;
           case 'homing':
-            this.sound.playCast('homing_bolt');
+            this.sound.playCast('homing_bolt', pan, gainScale);
             break;
           case 'meteor':
-            this.sound.playMeteorCast();
+            this.sound.playMeteorCast(pan);
             break;
           case 'death_coil':
-            this.sound.playCast('death_coil');
+            this.sound.playCast('death_coil', pan, gainScale);
             break;
           case 'ice_bolt':
           case 'blizzard':
-            this.sound.playCast('ice_bolt');
+            this.sound.playCast('ice_bolt', pan, gainScale);
             break;
           case 'ice_armor':
-            this.sound.playIceArmor();
+            this.sound.playIceArmor(pan);
             break;
           case 'raise_skeleton':
-            this.sound.playSummonSkeleton();
+            this.sound.playSummonSkeleton(pan);
             break;
           case 'crypt_swarm':
-            this.sound.playCryptSwarm();
+            this.sound.playCryptSwarm(pan);
             break;
         }
         break;
@@ -597,7 +599,7 @@ export class CombatView {
         _tmpVecB.set(ev.dirX, 0, ev.dirZ);
         this.particles.spawnMuzzleFlash(_tmpVecA, _tmpVecB, vis?.primaryColor ?? 0xf97316);
         if (ev.fromSkeleton) {
-          this.sound.playCast(ev.kind);
+          this.sound.playCast(ev.kind, SoundManager.panFromWorldX(ev.x), 0.58);
         }
         break;
       }
@@ -642,7 +644,7 @@ export class CombatView {
         _tmpVecA.set(ev.fromX, 0.9, ev.fromZ);
         _tmpVecB.set(ev.toX, 0.9, ev.toZ);
         this.particles.spawnSwapTether(_tmpVecA, _tmpVecB);
-        this.sound.playSwap();
+        this.sound.playSwap(SoundManager.panFromWorldX((ev.fromX + ev.toX) * 0.5));
         if (ev.targetKind === 'obstacle') {
           const obsName =
             ev.obsKind === 'stone_pillar'
@@ -669,13 +671,13 @@ export class CombatView {
           this.particles.spawnExplosion(_tmpVecA, ev.colorHex, 0xffffff);
           _tmpVecB.set(ev.toX, 0.7, ev.toZ);
           this.particles.spawnExplosion(_tmpVecB, ev.colorHex, 0xffffff);
-          this.sound.playSwap();
+          this.sound.playSwap(SoundManager.panFromWorldX(ev.toX));
         } else {
           _tmpVecA.set(ev.fromX, COMBAT.FIREBALL_SPAWN_HEIGHT, ev.fromZ);
           this.particles.spawnRicochetSpark(_tmpVecA);
           _tmpVecB.set(ev.toX, COMBAT.FIREBALL_SPAWN_HEIGHT, ev.toZ);
           this.particles.spawnRicochetSpark(_tmpVecB);
-          this.sound.playBlink();
+          this.sound.playBlink(SoundManager.panFromWorldX(ev.toX));
         }
         break;
       }
@@ -683,7 +685,7 @@ export class CombatView {
       case 'projectile_impact': {
         this.spawnProjectileImpactVfx(ev.kind, ev.x, ev.z, ev.isEnemy, fb);
         if (ev.playSound) {
-          this.sound.playHit(ev.kind);
+          this.sound.playHit(ev.kind, SoundManager.panFromWorldX(ev.x), ev.isEnemy ? 0.82 : 1.0);
         }
         break;
       }
@@ -694,7 +696,7 @@ export class CombatView {
         if (ev.isBlackHoleClash) {
           fb.toasts.push('奥术坍缩撞击火球！已抵消火球并当场展开坍缩奇点！');
         } else {
-          this.sound.playClash();
+          this.sound.playClash(SoundManager.panFromWorldX(ev.x));
           fb.cameraShake = Math.max(fb.cameraShake, 0.22);
         }
         break;
@@ -705,7 +707,7 @@ export class CombatView {
         vis?.applyRicochetEmpoweredVisuals();
         _tmpVecA.set(ev.x, COMBAT.FIREBALL_SPAWN_HEIGHT, ev.z);
         this.particles.spawnRicochetSpark(_tmpVecA);
-        this.sound.playRicochetBounce();
+        this.sound.playRicochetBounce(SoundManager.panFromWorldX(ev.x));
         break;
       }
 
@@ -725,7 +727,7 @@ export class CombatView {
         _tmpVecA.set(ev.x, 0.95, ev.z);
         _tmpVecB.set(ev.dirX, 0, ev.dirZ);
         this.particles.spawnReflectParryBurst(_tmpVecA, _tmpVecB);
-        this.sound.playSpellReflect();
+        this.sound.playSpellReflect(SoundManager.panFromWorldX(ev.x));
         fb.hitstopSec = Math.max(fb.hitstopSec, PHYSICS.HITSTOP_REFLECT_SEC);
         fb.cameraShake = Math.max(fb.cameraShake, 0.28);
         fb.toasts.push(
@@ -739,13 +741,13 @@ export class CombatView {
       case 'arcane_collapse_open': {
         _tmpVecA.set(ev.x, 0.8, ev.z);
         this.particles.spawnExplosion(_tmpVecA, 0x7c3aed, 0xc084fc);
-        this.sound.playBlackHoleOpen();
+        this.sound.playBlackHoleOpen(SoundManager.panFromWorldX(ev.x));
         fb.cameraShake = Math.max(fb.cameraShake, 0.24);
         break;
       }
 
       case 'arcane_collapse_blast': {
-        this.sound.playArcaneCollapseBlast();
+        this.sound.playArcaneCollapseBlast(SoundManager.panFromWorldX(ev.x));
         fb.cameraShake = Math.max(fb.cameraShake, 0.5);
         _tmpVecA.set(ev.x, 0.9, ev.z);
         this.particles.spawnArcaneCollapseBurst(_tmpVecA);
@@ -753,7 +755,7 @@ export class CombatView {
       }
 
       case 'meteor_impact': {
-        this.sound.playMeteorImpact();
+        this.sound.playMeteorImpact(SoundManager.panFromWorldX(ev.x));
         fb.cameraShake = Math.max(fb.cameraShake, 0.65);
         _tmpVecA.set(ev.x, 0.9, ev.z);
         this.particles.spawnFireExplosion(_tmpVecA, 'meteor', ev.isEnemy);
@@ -784,14 +786,14 @@ export class CombatView {
       case 'crypt_swarm_hit': {
         _tmpVecA.set(ev.x, 0.85, ev.z);
         this.particles.spawnNecroBurst(_tmpVecA, 'swarm_hit', ev.isEnemy);
-        this.sound.playHit('death_coil');
+        this.sound.playHit('death_coil', SoundManager.panFromWorldX(ev.x), ev.isEnemy ? 0.8 : 1.0);
         break;
       }
 
       case 'heal_orb_arrived': {
         _tmpVecA.set(ev.x, 1.0, ev.z);
         this.particles.spawnNecroBurst(_tmpVecA, 'heal', false);
-        this.sound.playHeal();
+        this.sound.playHeal(SoundManager.panFromWorldX(ev.x));
         break;
       }
 
@@ -800,17 +802,14 @@ export class CombatView {
         _tmpVecA.set(ev.x, 1.0, ev.z);
         if (ev.scrollId === 'frenzy_scroll') {
           this.particles.spawnExplosion(_tmpVecA, 0xf97316, 0xfef08a);
-          this.sound.playCast('giant_fireball');
         } else if (ev.scrollId === 'flamewalk_scroll') {
           this.particles.spawnExplosion(_tmpVecA, 0x22c55e, 0xfb923c);
-          this.sound.playHeal();
         } else if (ev.scrollId === 'flash_scroll') {
           this.particles.spawnExplosion(_tmpVecA, 0xfacc15, 0xfef9c3);
-          this.sound.playShieldActivate();
         } else {
           this.particles.spawnExplosion(_tmpVecA, 0x38bdf8, 0xc084fc);
-          this.sound.playBlink();
         }
+        this.sound.playScrollActivate(ev.scrollId, SoundManager.panFromWorldX(ev.x));
         fb.toasts.push(`${def.icon} ${ev.displayLabel} 释放了 ${def.name}！`);
         break;
       }
@@ -818,7 +817,7 @@ export class CombatView {
       case 'flash_block': {
         _tmpVecA.set(ev.x, 1.05, ev.z);
         this.particles.spawnExplosion(_tmpVecA, 0xfef08a, 0x38bdf8);
-        this.sound.playSpellReflect();
+        this.sound.playSpellReflect(SoundManager.panFromWorldX(ev.x));
         fb.hitstopSec = Math.max(fb.hitstopSec, 0.035);
         fb.toasts.push(
           `⚡ ${ev.displayLabel} 闪光卷轴抵挡了弹道并触发 ${ECONOMY.FLASH_SCROLL_INVULN_SEC}s 无敌！`,
@@ -836,12 +835,13 @@ export class CombatView {
         _tmpVecA.set(ev.x, 0.95, ev.z);
         this.particles.spawnExplosion(_tmpVecA, 0x818cf8, 0xe0f2fe);
         if (ev.reason === 'hit') {
-          this.sound.playClash();
+          this.sound.playCrystalShatter(SoundManager.panFromWorldX(ev.x));
         }
         break;
       }
 
       case 'obstacle_hit': {
+        this.sound.playObstacleHit(ev.obsKind, ev.destroyed, SoundManager.panFromWorldX(ev.x));
         if (ev.obsKind === 'tree') {
           _tmpVecA.set(ev.x, 0, ev.z);
           this.particles.spawnWoodDebris(_tmpVecA, ev.destroyed);
@@ -859,7 +859,7 @@ export class CombatView {
       case 'arcane_crystal_blast': {
         _tmpVecA.set(ev.x, 1.0, ev.z);
         this.particles.spawnExplosion(_tmpVecA, 0x8b5cf6, 0x38bdf8);
-        this.sound.playClash();
+        this.sound.playCrystalShatter(SoundManager.panFromWorldX(ev.x));
         fb.cameraShake = Math.max(fb.cameraShake, 0.44);
         fb.toasts.push(
           `奥术水晶柱碎裂引爆！周围 ${MAP5_ARCANE.CRYSTAL_BLAST_RADIUS} 半径造成 ${MAP5_ARCANE.CRYSTAL_BLAST_DAMAGE} 点奥术震荡！`,
@@ -868,7 +868,7 @@ export class CombatView {
       }
 
       case 'pillar_slam': {
-        this.sound.playPillarSlam();
+        this.sound.playPillarSlam(SoundManager.panFromWorldX(ev.impact.startX));
         fb.cameraShake = Math.max(fb.cameraShake, 0.55);
         for (let s = 1; s <= 3; s++) {
           const d = (ev.impact.length * s) / 3.5;
@@ -888,6 +888,10 @@ export class CombatView {
       case 'wizard_hit': {
         const w = this.wizards.get(ev.wizardId);
         w?.triggerHitFeedback();
+        const isPlayerInvolved = ev.attackerId === this.playerId || ev.wizardId === this.playerId;
+        const hpRatio = w ? w.hp / Math.max(1, w.maxHp) : 0.7;
+        const pan = w ? SoundManager.panFromWorldX(w.position.x) : 0;
+        this.sound.playKnockbackHit(ev.kind, hpRatio, isPlayerInvolved, pan);
         if (ev.attackerId === this.playerId) {
           fb.cameraShake = Math.max(fb.cameraShake, ev.kind === 'giant_fireball' ? 0.42 : 0.24);
         } else if (ev.wizardId === this.playerId) {
@@ -896,7 +900,16 @@ export class CombatView {
         break;
       }
 
-      case 'wizard_burn':
+      case 'wizard_burn': {
+        _tmpVecA.set(ev.x, 0, ev.z);
+        this.particles.spawnZoneBurn(_tmpVecA);
+        const pw = this.wizards.get(this.playerId);
+        if (pw && Math.hypot(pw.position.x - ev.x, pw.position.z - ev.z) < 2.2) {
+          this.sound.playLavaBurn(SoundManager.panFromWorldX(ev.x));
+        }
+        break;
+      }
+
       case 'lava_rim_ember': {
         _tmpVecA.set(ev.x, 0, ev.z);
         this.particles.spawnZoneBurn(_tmpVecA);
@@ -904,6 +917,9 @@ export class CombatView {
       }
 
       case 'wizard_killed': {
+        const victim = this.wizards.get(ev.wizardId);
+        const pan = victim ? SoundManager.panFromWorldX(victim.position.x) : 0;
+        this.sound.playWizardKO(ev.lavaExecution, ev.aliveCount <= 1, pan);
         fb.hitstopSec = Math.max(fb.hitstopSec, PHYSICS.HITSTOP_KILL_SEC);
         if (ev.aliveCount > 1) {
           fb.toasts.push(

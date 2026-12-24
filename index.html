@@ -114,6 +114,39 @@
           </div>
         </div>
         <div id="settings-keybinds-list" class="settings-list"></div>
+        <div class="dev-entry-section">
+          <div class="setting-row dev-entry-row">
+            <span>🛠️ 开发者入口（模型三视图 / 音效试听工坊）</span>
+            <button id="settings-dev-toggle" class="btn secondary" type="button">🔒 进入</button>
+          </div>
+          <div id="settings-dev-panel" class="dev-panel hidden">
+            <div id="settings-dev-gate" class="dev-gate">
+              <input
+                id="settings-dev-pwd"
+                class="dev-pwd-input"
+                type="password"
+                placeholder="请输入开发者密码..."
+                autocomplete="off"
+              />
+              <button id="settings-dev-unlock" class="btn active" type="button">解锁</button>
+              <span id="settings-dev-error" class="dev-error hidden">密码错误</span>
+            </div>
+            <div id="settings-dev-tools" class="dev-tools hidden">
+              <div class="dev-tools-header">
+                <span class="dev-unlocked-badge">🔓 开发者模式已解锁</span>
+                <button id="settings-dev-lock" class="btn secondary dev-lock-btn" type="button">🔒 上锁</button>
+              </div>
+              <div class="dev-tools-grid">
+                <button id="settings-dev-turnaround" class="btn dev-tool-btn" type="button">
+                  🧊 3D 模型三视图核验台
+                </button>
+                <button id="settings-dev-sfx" class="btn dev-tool-btn" type="button">
+                  🎧 音效试听与声学质检台
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="modal-footer">
           <button id="settings-reset" class="btn secondary" type="button">恢复默认按键</button>
           <button id="settings-save" class="btn active" type="button">保存并返回</button>

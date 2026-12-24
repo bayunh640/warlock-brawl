@@ -114,6 +114,18 @@ export class HudController {
   private readonly loadoutSlotsRow = document.getElementById('loadout-slots-row');
   private readonly skillPoolGrid = document.getElementById('skill-pool-grid');
   private readonly settingsKeybindsList = document.getElementById('settings-keybinds-list');
+  private readonly settingsDevToggle = document.getElementById('settings-dev-toggle');
+  private readonly settingsDevPanel = document.getElementById('settings-dev-panel');
+  private readonly settingsDevGate = document.getElementById('settings-dev-gate');
+  private readonly settingsDevPwd = document.getElementById('settings-dev-pwd') as HTMLInputElement | null;
+  private readonly settingsDevUnlock = document.getElementById('settings-dev-unlock');
+  private readonly settingsDevError = document.getElementById('settings-dev-error');
+  private readonly settingsDevTools = document.getElementById('settings-dev-tools');
+  private readonly settingsDevLock = document.getElementById('settings-dev-lock');
+  private readonly settingsDevTurnaround = document.getElementById('settings-dev-turnaround');
+  private readonly settingsDevSfx = document.getElementById('settings-dev-sfx');
+  private devPanelOpen = false;
+  private devUnlocked = false;
   private readonly settingsAudioToggle = document.getElementById('settings-audio-toggle');
   private readonly settingsBotDiffGroup = document.getElementById('settings-bot-difficulty');
   private readonly settingsBloomToggle = document.getElementById('settings-bloom-toggle');
@@ -249,6 +261,60 @@ export class HudController {
       btn.addEventListener('click', () => {
         this.cb.onChangeBotDifficulty(btn.dataset.diff as BotDifficulty);
       });
+    });
+
+    // Developer entry (password-gated access to 3D Model Turnaround & SFX Studio)
+    this.settingsDevToggle?.addEventListener('click', () => {
+      this.listeningBindAction = null;
+      this.devPanelOpen = !this.devPanelOpen;
+      this.syncDeveloperPanel();
+      if (this.devPanelOpen && !this.devUnlocked) {
+        this.settingsDevPwd?.focus();
+      }
+    });
+    const tryUnlockDev = (): void => {
+      const val = this.settingsDevPwd?.value.trim() ?? '';
+      if (val === 'gemini') {
+        this.devUnlocked = true;
+        if (this.settingsDevPwd) this.settingsDevPwd.value = '';
+        this.settingsDevError?.classList.add('hidden');
+        this.syncDeveloperPanel();
+      } else {
+        this.settingsDevError?.classList.remove('hidden');
+        this.settingsDevPwd?.focus();
+        this.settingsDevPwd?.select();
+      }
+    };
+    this.settingsDevUnlock?.addEventListener('click', tryUnlockDev);
+    this.settingsDevPwd?.addEventListener('focus', () => {
+      this.listeningBindAction = null;
+    });
+    this.settingsDevPwd?.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      this.settingsDevError?.classList.add('hidden');
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        tryUnlockDev();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.devPanelOpen = false;
+        this.syncDeveloperPanel();
+      }
+    });
+    this.settingsDevLock?.addEventListener('click', () => {
+      this.devUnlocked = false;
+      this.devPanelOpen = false;
+      if (this.settingsDevPwd) this.settingsDevPwd.value = '';
+      this.settingsDevError?.classList.add('hidden');
+      this.syncDeveloperPanel();
+    });
+    this.settingsDevTurnaround?.addEventListener('click', () => {
+      if (!this.devUnlocked) return;
+      window.location.href = './?preview=turnaround';
+    });
+    this.settingsDevSfx?.addEventListener('click', () => {
+      if (!this.devUnlocked) return;
+      window.location.href = './?preview=sfx';
     });
 
     // In-game HUD controls
@@ -673,6 +739,11 @@ export class HudController {
 
   public openSettingsModal(): void {
     this.listeningBindAction = null;
+    this.devPanelOpen = false;
+    this.devUnlocked = false;
+    if (this.settingsDevPwd) this.settingsDevPwd.value = '';
+    this.settingsDevError?.classList.add('hidden');
+    this.syncDeveloperPanel();
     this.modalSettings?.classList.remove('hidden');
     this.syncBotDifficultyButtons();
     this.renderSettingsModal();
@@ -680,10 +751,28 @@ export class HudController {
 
   public closeSettingsModal(): void {
     this.listeningBindAction = null;
+    this.devPanelOpen = false;
+    this.devUnlocked = false;
+    if (this.settingsDevPwd) this.settingsDevPwd.value = '';
+    this.settingsDevError?.classList.add('hidden');
+    this.syncDeveloperPanel();
     this.modalSettings?.classList.add('hidden');
     savePersistedSettings(this.cb.getSettings());
     this.cb.onKeybindsUpdated();
     this.renderTitleScreenState();
+  }
+
+  private syncDeveloperPanel(): void {
+    this.settingsDevPanel?.classList.toggle('hidden', !this.devPanelOpen);
+    this.settingsDevGate?.classList.toggle('hidden', this.devUnlocked);
+    this.settingsDevTools?.classList.toggle('hidden', !this.devUnlocked);
+    if (this.settingsDevToggle) {
+      this.settingsDevToggle.textContent = this.devUnlocked
+        ? '🔓 已解锁'
+        : this.devPanelOpen
+          ? '收起'
+          : '🔒 进入';
+    }
   }
 
   private renderSettingsModal(): void {

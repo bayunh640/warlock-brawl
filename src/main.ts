@@ -1460,9 +1460,14 @@ class WarlockBrawlGame {
 
 const appRoot = document.getElementById('app');
 if (appRoot) {
-  if (new URLSearchParams(window.location.search).get('preview') === 'turnaround') {
+  const previewMode = new URLSearchParams(window.location.search).get('preview');
+  if (previewMode === 'turnaround') {
     void import('./preview/TurnaroundPreview.ts').then(({ mountTurnaroundPreview }) => {
       mountTurnaroundPreview(appRoot);
+    });
+  } else if (previewMode === 'sfx') {
+    void import('./preview/SfxPreview.ts').then(({ mountSfxPreview }) => {
+      mountSfxPreview(appRoot);
     });
   } else {
     new WarlockBrawlGame(appRoot);

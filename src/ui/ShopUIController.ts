@@ -85,6 +85,7 @@ export interface ShopUIHandlers {
  */
 export class ShopUIController {
   private readonly modalShop = document.getElementById('modal-shop');
+  private readonly shopCard = document.querySelector('#modal-shop .shop-card') as HTMLElement | null;
   private readonly shopRoundBadge = document.getElementById('shop-round-badge');
   private readonly shopHeroPill = document.getElementById('shop-hero-pill');
   private readonly shopScorePill = document.getElementById('shop-score-pill');
@@ -145,6 +146,30 @@ export class ShopUIController {
       this.shopTab = 'consumables';
       this.render();
     });
+    window.addEventListener('resize', this.onWindowResize);
+  }
+
+  private readonly onWindowResize = (): void => {
+    this.fitShopToViewport();
+  };
+
+  /**
+   * Auto-scales `.shop-card` proportionally on shorter or high-DPI screens so all 5 skill schools
+   * remain completely visible in one glance with zero vertical scrolling.
+   */
+  public fitShopToViewport(): void {
+    const card = this.shopCard;
+    if (!card || !this.modalShop || this.modalShop.classList.contains('hidden')) return;
+    card.style.transform = '';
+    const naturalH = card.offsetHeight;
+    const naturalW = card.offsetWidth;
+    if (naturalH <= 0 || naturalW <= 0) return;
+    const availH = Math.max(360, window.innerHeight - 16);
+    const availW = Math.max(600, window.innerWidth - 16);
+    const scale = Math.min(1, availH / naturalH, availW / naturalW);
+    if (scale < 0.995) {
+      card.style.transform = `scale(${Math.max(0.55, scale).toFixed(4)})`;
+    }
   }
 
   public open(initialPlayerEcon: ParticipantEconomyState, resetTab = false): void {
@@ -195,6 +220,7 @@ export class ShopUIController {
 
   public dispose(): void {
     this.detachShopSwap?.();
+    window.removeEventListener('resize', this.onWindowResize);
   }
 
   public render(): void {
@@ -376,9 +402,10 @@ export class ShopUIController {
         const avatarHtml = opp.portraitUrl
           ? `<img class="intel-avatar" src="${opp.portraitUrl}" alt="" />`
           : '';
-        return `<div class="intel-row">${avatarHtml}<span><strong>${opp.displayLabel} (${opp.points}分)</strong>：${botSkillsText} ｜ ${botItemsText}${botConsText}</span></div>`;
+        const fullText = `${opp.displayLabel} (${opp.points}分)：${botSkillsText} ｜ ${botItemsText}${botConsText}`;
+        return `<div class="intel-row" title="${fullText}">${avatarHtml}<span><strong>${opp.displayLabel} (${opp.points}分)</strong>：${botSkillsText} ｜ ${botItemsText}${botConsText}</span></div>`;
       });
-      this.shopBotIntel.innerHTML = `<div style="margin-bottom:3px;"><strong>4 人混战对手情报 [${diffText} AI]（每回合前四积分 +4/+2/+1/+0）：</strong></div>${rows.join('')}`;
+      this.shopBotIntel.innerHTML = `<div><strong>4 人混战对手情报 [${diffText} AI]（每回合前四积分 +4/+2/+1/+0）：</strong></div><div class="shop-intel-grid">${rows.join('')}</div>`;
     }
 
     // Sync tab buttons
@@ -442,6 +469,7 @@ export class ShopUIController {
             ? `当前 Lv.${lv}: ${getSkillStatPreview(skillId, lv)}${lv < 3 ? ` → Lv.${lv + 1}: ${getSkillStatPreview(skillId, (lv + 1) as 2 | 3)}` : ''}`
             : def.summary;
 
+          card.title = `${def.name}（${rightBadge}）— ${statLine}`;
           card.innerHTML = `
             ${SKILL_ICON_SVGS[skillId]}
             <div class="pool-card-info">
@@ -523,6 +551,9 @@ export class ShopUIController {
       }
       this.shopCatalog.appendChild(grid);
     }
+
+    this.fitShopToViewport();
+    requestAnimationFrame(() => this.fitShopToViewport());
   }
 
   public renderRoundScoreboard(

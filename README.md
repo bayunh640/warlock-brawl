@@ -15,10 +15,12 @@
 - 3D 体素角色三视图预览：https://bayunh640.github.io/warlock-brawl/?preview=turnaround
 
 ## 快速运行（本地开发）
-```bash
-npm install
-npm run dev -- --port 5173 --strictPort
-```
+- **Windows 一键启动**：下载/克隆仓库后，直接双击根目录的 **`start.bat`**（资源管理器隐藏后缀时显示为 `start`），将自动检查依赖、启动本地服务并打开浏览器进入游戏。
+- **命令行启动（Windows / macOS / Linux）**：
+  ```bash
+  npm install
+  npm run dev -- --port 5173 --open
+  ```
 
 - 实战入口：`http://localhost:5173/`（加 `?autostart=1` 直接开打）
 - 角色三视图 & 4 人辨识度预览：`http://localhost:5173/?preview=turnaround`
