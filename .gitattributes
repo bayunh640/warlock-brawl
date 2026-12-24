@@ -1,0 +1,2 @@
+# Keep Windows launcher line endings in source archives as well as checkouts.
+start.bat -text whitespace=cr-at-eol

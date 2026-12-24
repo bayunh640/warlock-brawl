@@ -2,18 +2,7 @@ import * as THREE from 'three';
 import { MAP1_TREES } from '../config/constants.ts';
 import type { StaticCircleObstacle, TerrainObstacle } from '../core/Physics.ts';
 import { buildVoxelTree } from './models/VoxelPropsBuilder.ts';
-
-export interface TreeSpec {
-  id: string;
-  x: number;
-  z: number;
-  radius: number;
-  canopyRadius: number;
-  heightScale: number;
-  rotationY: number;
-  variant: 'pine' | 'oak';
-  theme?: 'forest' | 'snow';
-}
+import type { TreeSpec } from '../maps/MapLayouts.ts';
 
 export class TreeObstacle implements StaticCircleObstacle, TerrainObstacle {
   public readonly id: string;

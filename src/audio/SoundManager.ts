@@ -43,14 +43,35 @@ const SFX_FILES = {
   scroll_book: 'scroll_book.ogg',
   wood_crack: 'wood_crack.ogg',
   parry_metal: 'parry_metal.ogg',
+  shop_buy_coin: 'shop_buy_coin.ogg',
   gong_ko: 'gong_ko.ogg',
   bell_warn: 'bell_warn.ogg',
 } as const;
 
 type SfxKey = keyof typeof SFX_FILES;
 
-// Shared raw-byte download cache so offline audition contexts reuse fetched files without re-downloading.
-const rawAudioBytesCache = new Map<SfxKey, ArrayBuffer>();
+const MASTER_GAIN = 0.82;
+const decodedSamples = new Map<string, Promise<AudioBuffer>>();
+
+// Web Audio decodes at the context's sample rate. Share in-flight work as well as
+// finished PCM across offline auditions, without retaining every input byte array.
+function sampleFor(ctx: BaseAudioContext, key: SfxKey): Promise<AudioBuffer> {
+  const path = getSfxBaseUrl() + SFX_FILES[key];
+  const id = `${ctx.sampleRate}:${path}`;
+  const cached = decodedSamples.get(id);
+  if (cached) return cached;
+  const task = fetch(path)
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return ctx.decodeAudioData(await response.arrayBuffer());
+    })
+    .catch((error) => {
+      decodedSamples.delete(id);
+      throw new Error(`${path} · ${error}`, { cause: error });
+    });
+  decodedSamples.set(id, task);
+  return task;
+}
 
 function getSfxBaseUrl(): string {
   const base =
@@ -63,10 +84,9 @@ function getSfxBaseUrl(): string {
  * (`open-RPGFXS` + `rubberduck` OGA CC0 packs).
  *
  * Features:
- * - Zero whoopee-cushion glides and zero clinky metallic FM clutter.
  * - Randomized sample pools + subtle pitch/rate jitter for natural organic combat feel.
  * - Stereo arena panning (`StereoPannerNode`), light stone-arena reverb tail, and transparent
- *   `DynamicsCompressorNode` bus limiter so 4-wizard chaos stays punchy, warm, and clip-free.
+ *   `DynamicsCompressorNode` bus with headroom for simultaneous impacts.
  */
 export class SoundManager {
   private ctx: BaseAudioContext | null = null;
@@ -86,13 +106,15 @@ export class SoundManager {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterOut && this.ctx) {
-      this.masterOut.gain.setTargetAtTime(this.muted ? 0 : 0.92, this.ctx.currentTime, 0.015);
+      this.masterOut.gain.setTargetAtTime(this.muted ? 0 : MASTER_GAIN, this.ctx.currentTime, 0.015);
     }
+    if (!this.muted) this.unlock();
     return this.muted;
   }
 
   public unlock(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.muted) return;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -101,9 +123,11 @@ export class SoundManager {
       this.attachContext(new AudioCtx());
     }
     if (this.ctx && 'resume' in this.ctx && this.ctx.state === 'suspended') {
-      void (this.ctx as AudioContext).resume();
+      void (this.ctx as AudioContext).resume().catch(error => console.warn('[Audio] resume', error));
     }
-    void this.preloadAll();
+    if (!this.preloadPromise) {
+      void this.preloadAll().catch(error => console.warn('[Audio] 部分音效未加载', error));
+    }
   }
 
   public attachContext(ctx: BaseAudioContext): void {
@@ -137,7 +161,7 @@ export class SoundManager {
     compressor.release.value = 0.12;
 
     const masterOut = ctx.createGain();
-    masterOut.gain.value = this.muted ? 0 : 0.92;
+    masterOut.gain.value = this.muted ? 0 : MASTER_GAIN;
 
     dryBus.connect(compressor);
     wetSend.connect(reverbHpf);
@@ -153,39 +177,44 @@ export class SoundManager {
     this.masterOut = masterOut;
   }
 
-  /**
-   * Fetches (once globally) and decodes all CC0 SFX buffers for the active AudioContext.
-   */
+  /** Retry unavailable samples on the next explicit unlock or audition. */
   public preloadAll(): Promise<void> {
-    if (!this.ctx) return Promise.resolve();
     if (this.preloadPromise) return this.preloadPromise;
-
     const ctx = this.ctx;
-    const baseUrl = getSfxBaseUrl();
+    if (!ctx) return Promise.reject(new Error('音频设备未启用'));
     const keys = Object.keys(SFX_FILES) as SfxKey[];
-
-    this.preloadPromise = Promise.all(
-      keys.map(async (key) => {
-        try {
-          let bytes = rawAudioBytesCache.get(key);
-          if (!bytes) {
-            const resp = await fetch(`${baseUrl}${SFX_FILES[key]}`);
-            if (!resp.ok) return;
-            bytes = await resp.arrayBuffer();
-            rawAudioBytesCache.set(key, bytes);
-          }
-          // slice(0) because decodeAudioData detaches the passed ArrayBuffer
-          const audioBuf = await ctx.decodeAudioData(bytes.slice(0));
-          if (this.ctx === ctx) {
-            this.decodedBuffers.set(key, audioBuf);
-          }
-        } catch {
-          // Non-fatal: gracefully skip if a format is unsupported in a headless/legacy browser
-        }
-      }),
-    ).then(() => undefined);
-
+    this.preloadPromise = Promise.all(keys.map(async key => {
+      const buffer = await sampleFor(ctx, key);
+      if (this.ctx === ctx) this.decodedBuffers.set(key, buffer);
+    })).then(() => undefined, error => {
+      if (this.ctx === ctx) this.preloadPromise = null;
+      throw error;
+    });
     return this.preloadPromise;
+  }
+
+  public playUi(action: 'select' | 'buy' | 'undo' | 'start'): void {
+    const ctx = this.readyContext();
+    if (!ctx || !this.allowVoice(ctx, `ui:${action}`, 0.065)) return;
+    switch (action) {
+      case 'select':
+        this.playSample(ctx, 'rock_hit', { gain: 0.64, rate: 1.45, reverb: 0, maxDurSec: 0.11, delaySec: 0.009 });
+        break;
+      case 'buy':
+        this.playSample(ctx, 'shop_buy_coin', {
+          gain: 0.58,
+          rate: this.jitter(1.04, 0.04),
+          reverb: 0.08,
+          maxDurSec: 0.42,
+        });
+        break;
+      case 'undo':
+        this.playSample(ctx, 'scroll_book', { gain: 0.62, rate: 1.25, reverb: 0, maxDurSec: 0.18, offsetSec: 0.148 });
+        break;
+      case 'start':
+        this.playSample(ctx, 'shield_wave', { gain: 0.4, rate: 1.35, reverb: 0.12, maxDurSec: 0.36 });
+        break;
+    }
   }
 
   public static panFromWorldX(worldX: number): number {
@@ -538,15 +567,17 @@ export class SoundManager {
   public playMeteorImpact(pan = 0): void {
     const ctx = this.readyContext();
     if (!ctx) return;
+    // Preserve stereo position, but don't sum four identical rock transients at full level.
+    const gain = this.allowVoice(ctx, 'meteor_impact', 0.045) ? 1 : 0.32;
     this.playSample(ctx, 'meteor_boom', {
       pan,
-      gain: 0.92,
+      gain: 0.92 * gain,
       rate: this.jitter(0.95, 0.05),
       reverb: 0.42,
     });
     this.playSample(ctx, 'rock_slam', {
       pan,
-      gain: 0.52,
+      gain: 0.52 * gain,
       rate: 0.9,
       reverb: 0.36,
       delaySec: 0.02,
@@ -857,18 +888,8 @@ export class SoundManager {
 
   private readyContext(): BaseAudioContext | null {
     if (this.muted) return null;
-    if (!this.ctx) {
-      this.unlock();
-    }
     if (!this.ctx || !this.dryBus || !this.wetSend) return null;
-    const isOffline =
-      typeof OfflineAudioContext !== 'undefined' && this.ctx instanceof OfflineAudioContext;
-    if (!isOffline && this.ctx.state === 'suspended') {
-      if ('resume' in this.ctx) {
-        void (this.ctx as AudioContext).resume();
-      }
-      return null;
-    }
+    if (!('startRendering' in this.ctx) && this.ctx.state !== 'running') return null;
     return this.ctx;
   }
 
@@ -895,15 +916,12 @@ export class SoundManager {
       rate?: number;
       reverb?: number;
       delaySec?: number;
+      offsetSec?: number;
       maxDurSec?: number;
     } = {},
   ): void {
     const buf = this.decodedBuffers.get(key);
-    if (!buf) {
-      // Trigger lazy preload if somehow not started yet; no noisy synth fallback!
-      if (!this.preloadPromise) void this.preloadAll();
-      return;
-    }
+    if (!buf) return;
 
     const startTime = ctx.currentTime + (opts.delaySec ?? 0);
     const rate = Math.max(0.5, Math.min(2.0, opts.rate ?? 1.0));
@@ -916,7 +934,8 @@ export class SoundManager {
     src.playbackRate.setValueAtTime(rate, startTime);
 
     const env = ctx.createGain();
-    const naturalDur = buf.duration / rate;
+    const offset = opts.offsetSec ?? 0;
+    const naturalDur = (buf.duration - offset) / rate;
     const playDur = opts.maxDurSec ? Math.min(naturalDur, opts.maxDurSec) : naturalDur;
 
     env.gain.setValueAtTime(gainPeak, startTime);
@@ -946,7 +965,7 @@ export class SoundManager {
       send.connect(this.wetSend);
     }
 
-    src.start(startTime);
+    src.start(startTime, offset);
     src.stop(startTime + playDur + 0.02);
   }
 

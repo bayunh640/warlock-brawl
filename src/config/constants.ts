@@ -590,7 +590,7 @@ export const HERO_LIST: readonly HeroDefinition[] = [
     name: 'Gemini 娘',
     title: '星穹猫耳女巫',
     tagColor: '#c084fc',
-    portraitUrl: './portraits/gemini_chan.jpg',
+    portraitUrl: './portraits/gemini_chan.webp',
     palette: {
       robe: 0x2c325e,
       robeAccent: 0xf2cb74,
@@ -604,7 +604,7 @@ export const HERO_LIST: readonly HeroDefinition[] = [
     name: 'DeepSeek 娘',
     title: '深海航海旅法师',
     tagColor: '#38bdf8',
-    portraitUrl: './portraits/deepseek_chan.jpg',
+    portraitUrl: './portraits/deepseek_chan.webp',
     gltfTintHex: 0xbfe6ff,
     palette: {
       robe: 0x1f294a,
@@ -619,7 +619,7 @@ export const HERO_LIST: readonly HeroDefinition[] = [
     name: 'Claude 娘',
     title: '太阳修道院大法师',
     tagColor: '#fb923c',
-    portraitUrl: './portraits/claude_chan.jpg',
+    portraitUrl: './portraits/claude_chan.webp',
     gltfTintHex: 0xfad8b6,
     palette: {
       robe: 0x2a221e,
@@ -634,7 +634,7 @@ export const HERO_LIST: readonly HeroDefinition[] = [
     name: 'GPT 娘',
     title: '白银圣殿龙裔魔导',
     tagColor: '#e2e8f0',
-    portraitUrl: './portraits/gpt_chan.jpg',
+    portraitUrl: './portraits/gpt_chan.webp',
     gltfTintHex: 0xe6e4f7,
     palette: {
       robe: 0xefeff6,

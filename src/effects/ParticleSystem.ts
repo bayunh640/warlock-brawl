@@ -7,6 +7,30 @@ const MAX_SPARKS = 512;
 const RING_POOL_SIZE = 28;
 const DOME_POOL_SIZE = 12;
 const BEAM_POOL_SIZE = 12;
+const CRATER_POOL_SIZE = 12;
+
+const EXPLOSION = {
+  meteor: {
+    sparks: 30, speedMin: 5.5, speedMax: 14.0, upMin: 4.0, upMax: 10.0,
+    sparkScale: 1.1, domeStart: 0.5, domeEnd: 2.3, domeLife: 0.22,
+    ringA: 9.8, ringB: 6.4, ringLife: 0.38, craterRadius: 5.2, craterLife: 3.2,
+  },
+  giant: {
+    sparks: 26, speedMin: 4.8, speedMax: 11.5, upMin: 3.0, upMax: 7.5,
+    sparkScale: 1.1, domeStart: 0.4, domeEnd: 2.0, domeLife: 0.2,
+    ringA: 7.2, ringB: 4.8, ringLife: 0.34, craterRadius: 2.75, craterLife: 2.3,
+  },
+  barrage: {
+    sparks: 14, speedMin: 4.0, speedMax: 8.8, upMin: 2.0, upMax: 4.8,
+    sparkScale: 0.85, domeStart: 0.24, domeEnd: 1.2, domeLife: 0.16,
+    ringA: 3.8, ringB: 0, ringLife: 0.24, craterRadius: 0, craterLife: 0,
+  },
+  normal: {
+    sparks: 18, speedMin: 4.0, speedMax: 9.2, upMin: 2.2, upMax: 5.4,
+    sparkScale: 0.95, domeStart: 0.28, domeEnd: 1.45, domeLife: 0.18,
+    ringA: 4.8, ringB: 3.0, ringLife: 0.28, craterRadius: 0, craterLife: 0,
+  },
+} as const;
 
 interface SparkSlot {
   px: number;
@@ -81,11 +105,13 @@ const _upAxis = new THREE.Vector3(0, 1, 0);
 export class ParticleSystem {
   private readonly scene: THREE.Scene;
 
-  private readonly sparkGeometry = new THREE.DodecahedronGeometry(0.14, 0);
+  private readonly sparkGeometry = new THREE.BoxGeometry(0.21, 0.21, 0.21);
   private readonly sparkMaterial: THREE.MeshBasicMaterial;
   private readonly sparkInstanced: THREE.InstancedMesh;
   private readonly sparks: SparkSlot[] = [];
   private activeSparkCount = 0;
+  private nextSpark = 0;
+  private nextCrater = 0;
 
   private readonly ringGeometry = new THREE.RingGeometry(0.28, 0.45, 32);
   private readonly domeGeometry = new THREE.SphereGeometry(1.0, 16, 12);
@@ -216,6 +242,24 @@ export class ParticleSystem {
         initialOpacity: 0.7,
       });
     }
+
+    for (let i = 0; i < CRATER_POOL_SIZE; i++) {
+      const material = createScorchCraterMaterial();
+      const mesh = new THREE.Mesh(this.craterGeometry, material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.craters.push({ mesh, material, age: 0, maxAge: 0 });
+    }
+  }
+
+  public reset(): void {
+    this.activeSparkCount = this.sparkInstanced.count = 0;
+    this.nextSpark = this.nextCrater = 0;
+    for (const pool of [this.ringPool, this.domePool, this.beamPool]) {
+      for (const effect of pool) effect.active = effect.mesh.visible = false;
+    }
+    for (const c of this.craters) c.mesh.visible = false;
   }
 
   private emitSpark(
@@ -238,8 +282,8 @@ export class ParticleSystem {
     if (this.activeSparkCount < MAX_SPARKS) {
       slot = this.sparks[this.activeSparkCount++];
     } else {
-      // Recycle slot 0 when at hard 512 cap (keeps frame budget strictly O(1))
-      slot = this.sparks[0];
+      slot = this.sparks[this.nextSpark];
+      this.nextSpark = (this.nextSpark + 1) % MAX_SPARKS;
     }
     slot.px = px;
     slot.py = py;
@@ -446,74 +490,7 @@ export class ParticleSystem {
     tier: FireExplosionTier = 'normal',
     isEnemy = false,
   ): void {
-    const cfg =
-      tier === 'meteor'
-        ? {
-            sparks: 30,
-            speedMin: 5.5,
-            speedMax: 14.0,
-            upMin: 4.0,
-            upMax: 10.0,
-            sparkScale: 1.1,
-            domeStart: 0.5,
-            domeEnd: 2.3,
-            domeLife: 0.22,
-            ringA: 9.8,
-            ringB: 6.4,
-            ringLife: 0.38,
-            craterRadius: 5.2,
-            craterLife: 3.2,
-          }
-        : tier === 'giant'
-          ? {
-              sparks: 26,
-              speedMin: 4.8,
-              speedMax: 11.5,
-              upMin: 3.0,
-              upMax: 7.5,
-              sparkScale: 1.1,
-              domeStart: 0.4,
-              domeEnd: 2.0,
-              domeLife: 0.2,
-              ringA: 7.2,
-              ringB: 4.8,
-              ringLife: 0.34,
-              craterRadius: 2.75,
-              craterLife: 2.3,
-            }
-          : tier === 'barrage'
-            ? {
-                sparks: 14,
-                speedMin: 4.0,
-                speedMax: 8.8,
-                upMin: 2.0,
-                upMax: 4.8,
-                sparkScale: 0.85,
-                domeStart: 0.24,
-                domeEnd: 1.2,
-                domeLife: 0.16,
-                ringA: 3.8,
-                ringB: 0,
-                ringLife: 0.24,
-                craterRadius: 0,
-                craterLife: 0,
-              }
-            : {
-                sparks: 18,
-                speedMin: 4.0,
-                speedMax: 9.2,
-                upMin: 2.2,
-                upMax: 5.4,
-                sparkScale: 0.95,
-                domeStart: 0.28,
-                domeEnd: 1.45,
-                domeLife: 0.18,
-                ringA: 4.8,
-                ringB: 3.0,
-                ringLife: 0.28,
-                craterRadius: 0,
-                craterLife: 0,
-              };
+    const cfg = EXPLOSION[tier];
 
     const hotR = 1.65, hotG = isEnemy ? 0.95 : 1.38, hotB = isEnemy ? 1.55 : 0.72;
     const midR = isEnemy ? 1.45 : 1.5, midG = isEnemy ? 0.22 : 0.54, midB = isEnemy ? 0.85 : 0.1;
@@ -564,19 +541,15 @@ export class ParticleSystem {
     }
 
     if (cfg.craterRadius > 0) {
-      const craterMat = createScorchCraterMaterial();
-      const craterMesh = new THREE.Mesh(this.craterGeometry, craterMat);
-      craterMesh.rotation.x = -Math.PI / 2;
-      craterMesh.rotation.z = Math.random() * Math.PI * 2;
-      craterMesh.position.set(position.x, 0.036, position.z);
-      craterMesh.scale.setScalar(cfg.craterRadius);
-      this.scene.add(craterMesh);
-      this.craters.push({
-        mesh: craterMesh,
-        material: craterMat,
-        age: 0,
-        maxAge: cfg.craterLife,
-      });
+      const crater = this.craters[this.nextCrater];
+      this.nextCrater = (this.nextCrater + 1) % CRATER_POOL_SIZE;
+      crater.age = 0;
+      crater.maxAge = cfg.craterLife;
+      crater.material.uniforms.uAge.value = 0;
+      crater.mesh.visible = true;
+      crater.mesh.rotation.z = Math.random() * Math.PI * 2;
+      crater.mesh.position.set(position.x, 0.036, position.z);
+      crater.mesh.scale.setScalar(cfg.craterRadius);
     }
   }
 
@@ -1330,13 +1303,11 @@ export class ParticleSystem {
     }
 
     // 5. Cooling Scorch Craters
-    for (let k = this.craters.length - 1; k >= 0; k--) {
-      const c = this.craters[k];
+    for (const c of this.craters) {
+      if (!c.mesh.visible) continue;
       c.age += dt;
       if (c.age >= c.maxAge) {
-        this.scene.remove(c.mesh);
-        c.material.dispose();
-        this.craters.splice(k, 1);
+        c.mesh.visible = false;
         continue;
       }
       c.material.uniforms.uAge.value = c.age / c.maxAge;
@@ -1345,6 +1316,7 @@ export class ParticleSystem {
 
   public dispose(): void {
     this.scene.remove(this.sparkInstanced);
+    this.sparkInstanced.dispose();
     this.sparkMaterial.dispose();
     for (const r of this.ringPool) {
       this.scene.remove(r.mesh);

@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import {
   BotController,
   type BotBlackHoleView,
@@ -41,6 +40,7 @@ import {
   resolveWizardObstacleCollision,
   resolveWizardPairCollision,
   stepBodyPhysics,
+  SimVector,
   type PhysicsBody,
   type StaticCircleObstacle,
   type TerrainObstacle,
@@ -66,6 +66,7 @@ export interface SimPortalPair {
 }
 
 export interface SimPillarImpact {
+  pillarId: string;
   startX: number;
   startZ: number;
   dirX: number;
@@ -374,6 +375,8 @@ export type CombatEvent =
     }
   | {
       type: 'swap_tether';
+      casterId: string;
+      targetId?: string;
       fromX: number;
       fromZ: number;
       toX: number;
@@ -534,11 +537,7 @@ export type CombatEvent =
     }
   | {
       type: 'wizard_burn';
-      x: number;
-      z: number;
-    }
-  | {
-      type: 'lava_rim_ember';
+      wizardId: string;
       x: number;
       z: number;
     }
@@ -587,7 +586,10 @@ export class MatchSimulation {
   public roundSettled = false;
   public readonly roundElimOrder: string[] = [];
   public readonly lastAttackerByVictim = new Map<string, string>();
-  public lastPillarBreakerId: string | null = null;
+  private readonly movement = new Map<string, { x: number; z: number }>();
+  private readonly pullingCollapses: BotBlackHoleView[] = [];
+  private readonly dangerZones: BotZoneHazardView[] = [];
+  private readonly pillarBreakers = new Map<string, string>();
 
   public hitsDealt = 0;
   public hitsTaken = 0;
@@ -601,7 +603,6 @@ export class MatchSimulation {
 
   private uidCounter = 0;
   private burnParticleTimer = 0;
-  private lavaRimParticleTimer = 0;
   private warnedShrinkStage = -1;
 
   constructor(options: MatchSimulationOptions) {
@@ -614,6 +615,7 @@ export class MatchSimulation {
       const w = this.createWizardState(cfg);
       this.wizards.push(w);
       this.wizardById.set(w.id, w);
+      this.movement.set(w.id, { x: 0, z: 0 });
     }
   }
 
@@ -665,11 +667,11 @@ export class MatchSimulation {
       economy: cfg.economy,
       botAI,
 
-      position: new THREE.Vector3(cfg.spawnX, 0, cfg.spawnZ),
-      prevPosition: new THREE.Vector3(cfg.spawnX, 0, cfg.spawnZ),
-      inputVelocity: new THREE.Vector3(0, 0, 0),
-      knockbackVelocity: new THREE.Vector3(0, 0, 0),
-      finalVelocity: new THREE.Vector3(0, 0, 0),
+      position: new SimVector(cfg.spawnX, 0, cfg.spawnZ),
+      prevPosition: new SimVector(cfg.spawnX, 0, cfg.spawnZ),
+      inputVelocity: new SimVector(0, 0, 0),
+      knockbackVelocity: new SimVector(0, 0, 0),
+      finalVelocity: new SimVector(0, 0, 0),
       radius: PHYSICS.WIZARD_RADIUS,
       isKnockedBack: false,
       applySlowAfterKnockback: true,
@@ -824,7 +826,6 @@ export class MatchSimulation {
   }
 
   public triggerManualShrink(): CombatEvent {
-    const wasContinuous = this.shrinkSim.continuousMode;
     if (!this.roundSettled) {
       this.shrinkSim.triggerShrink();
     }
@@ -833,7 +834,7 @@ export class MatchSimulation {
       stage: this.shrinkSim.stage,
       targetRadius: this.shrinkSim.targetRadius,
       currentRadius: this.shrinkSim.currentRadius,
-      continuousMode: this.shrinkSim.continuousMode && !wasContinuous ? true : this.shrinkSim.continuousMode,
+      continuousMode: this.shrinkSim.continuousMode,
       dps: this.shrinkSim.getDamagePerSecond(),
       manual: true,
     };
@@ -843,13 +844,14 @@ export class MatchSimulation {
    * Advances combat by one fixed 60Hz tick.
    */
   public step(dt: number, humanInputs?: Map<string, WizardFrameInput>): CombatEvent[] {
+    if (this.roundSettled) return [];
     const events: CombatEvent[] = [];
     const emit = (ev: CombatEvent): void => {
       if (this.emitEventsEnabled) events.push(ev);
     };
 
     const player = this.wizards.find((w) => w.isPlayer) ?? null;
-    if (!this.roundSettled && (!this.stopWhenPlayerDies || !player || player.alive)) {
+    if (!this.stopWhenPlayerDies || !player || player.alive) {
       this.elapsed += dt;
     }
 
@@ -873,52 +875,47 @@ export class MatchSimulation {
     }
 
     // 1. Circular lava shrink zone + 3s pre-shrink warning + terrain destruction outside zone
-    // Immediately freeze shrinking as soon as the round is settled (victory / round end)
-    if (!this.roundSettled) {
-      const shrank = this.shrinkSim.step(dt);
-      if (shrank) {
-        this.warnedShrinkStage = -1;
+    const shrank = this.shrinkSim.step(dt);
+    if (shrank) {
+      this.warnedShrinkStage = -1;
+      emit({
+        type: 'shrink_stage',
+        stage: this.shrinkSim.stage,
+        targetRadius: this.shrinkSim.targetRadius,
+        currentRadius: this.shrinkSim.currentRadius,
+        continuousMode: this.shrinkSim.continuousMode,
+        dps: this.shrinkSim.getDamagePerSecond(),
+        manual: false,
+      });
+    } else {
+      const warnSec = this.shrinkSim.getWarningRemaining();
+      if (warnSec > 0 && this.warnedShrinkStage !== this.shrinkSim.stage) {
+        this.warnedShrinkStage = this.shrinkSim.stage;
         emit({
-          type: 'shrink_stage',
-          stage: this.shrinkSim.stage,
-          targetRadius: this.shrinkSim.targetRadius,
-          currentRadius: this.shrinkSim.currentRadius,
-          continuousMode: this.shrinkSim.continuousMode,
-          dps: this.shrinkSim.getDamagePerSecond(),
-          manual: false,
+          type: 'shrink_warning',
+          nextStage: this.shrinkSim.stage + 1,
+          nextRadius: this.shrinkSim.getNextShrinkRadius(),
+          secondsLeft: warnSec,
         });
-      } else {
-        const warnSec = this.shrinkSim.getWarningRemaining();
-        if (warnSec > 0 && this.warnedShrinkStage !== this.shrinkSim.stage) {
-          this.warnedShrinkStage = this.shrinkSim.stage;
-          emit({
-            type: 'shrink_warning',
-            nextStage: this.shrinkSim.stage + 1,
-            nextRadius: this.shrinkSim.getNextShrinkRadius(),
-            secondsLeft: warnSec,
-          });
-        }
       }
-      this.env.destroyTerrainOutsideZone?.(this.shrinkSim.currentRadius);
     }
+    this.env.destroyTerrainOutsideZone?.(this.shrinkSim.currentRadius);
 
     // 2. Step map hazards (e.g., toppling stone pillars in Map 2)
     if (this.env.stepHazards) {
       const impacts = this.env.stepHazards(dt);
       for (const impact of impacts) {
         this.resolvePillarSlamImpact(impact, emit);
+        if (this.roundSettled) return events;
       }
     }
 
     // 3. Collect human inputs & run Bot AI decisions
     const obstacles = this.env.getObstacles();
-    const moveInputs = new Map<string, { x: number; z: number }>();
 
     for (const w of this.wizards) {
-      if (!w.alive || this.roundSettled) {
-        moveInputs.set(w.id, { x: 0, z: 0 });
-        continue;
-      }
+      if (!w.alive) continue;
+      const move = this.movement.get(w.id)!;
 
       if (w.isPlayer) {
         const inp = humanInputs?.get(w.id);
@@ -926,7 +923,8 @@ export class MatchSimulation {
           if (inp.aimX !== undefined && inp.aimZ !== undefined) {
             w.facePoint(inp.aimX, inp.aimZ);
           }
-          moveInputs.set(w.id, { x: inp.moveX, z: inp.moveZ });
+          move.x = inp.moveX;
+          move.z = inp.moveZ;
           if (inp.useConsumable) {
             this.activateConsumable(w, obstacles, emit);
           }
@@ -946,7 +944,7 @@ export class MatchSimulation {
             }
           }
         } else {
-          moveInputs.set(w.id, { x: 0, z: 0 });
+          move.x = move.z = 0;
         }
       } else if (w.botAI) {
         // Bot Swap Recast: teleport immediately to prevent lava overshoot or complete lava rescue
@@ -958,24 +956,29 @@ export class MatchSimulation {
         ) {
           this.tryRecastSwapOrb(w, obstacles, emit);
         }
-        const pullingCollapses = this.collapses.filter((c) => c.alive && c.ownerId !== w.id && c.isPulling);
-        const dangerMeteors: BotZoneHazardView[] = [
-          ...this.meteors,
-          ...this.collapses.filter((c) => c.alive && c.ownerId !== w.id && !c.impacted),
-        ];
+        // The bot reads these arrays synchronously. Rebuild per bot because
+        // an earlier cast this tick may already have changed the hazards.
+        this.pullingCollapses.length = this.dangerZones.length = 0;
+        for (const meteor of this.meteors) this.dangerZones.push(meteor);
+        for (const collapse of this.collapses) {
+          if (!collapse.alive || collapse.ownerId === w.id) continue;
+          if (collapse.isPulling) this.pullingCollapses.push(collapse);
+          if (!collapse.impacted) this.dangerZones.push(collapse);
+        }
         const decision = w.botAI.update(
           w,
           this.wizards,
           this.shrinkSim.currentRadius,
           obstacles,
           this.projectiles,
-          pullingCollapses,
+          this.pullingCollapses,
           this.blizzards,
-          dangerMeteors,
+          this.dangerZones,
           dt,
           this.rng,
         );
-        moveInputs.set(w.id, { x: decision.moveX, z: decision.moveZ });
+        move.x = decision.moveX;
+        move.z = decision.moveZ;
         if (decision.useConsumable && w.alive) {
           this.activateConsumable(w, obstacles, emit);
         }
@@ -1028,7 +1031,7 @@ export class MatchSimulation {
     // 5. Step decoupled velocity physics for all living wizards
     for (const w of this.wizards) {
       if (!w.alive) continue;
-      const mv = moveInputs.get(w.id) ?? { x: 0, z: 0 };
+      const mv = this.movement.get(w.id)!;
       stepBodyPhysics(w, mv.x, mv.z, PHYSICS.MOVE_SPEED, dt);
     }
 
@@ -1080,7 +1083,7 @@ export class MatchSimulation {
               this.applyChill(meteorCaster, COMBAT.ICE_BOLT_SLOW_DURATION);
             }
             this.recordHitMetric(m.ownerId, w.id, 'meteor', emit);
-            if (died) this.handleWizardKilled(w, false, emit);
+            if (died && this.handleWizardKilled(w, false, emit)) return events;
           }
         }
 
@@ -1153,7 +1156,7 @@ export class MatchSimulation {
               this.applyChill(acCaster, COMBAT.ICE_BOLT_SLOW_DURATION);
             }
             this.recordHitMetric(ac.ownerId, w.id, 'arcane_collapse', emit);
-            if (died) this.handleWizardKilled(w, false, emit);
+            if (died && this.handleWizardKilled(w, false, emit)) return events;
           }
         }
 
@@ -1214,7 +1217,7 @@ export class MatchSimulation {
               bzCaster.chillStacks = Math.max(1, bzCaster.chillStacks);
               bzCaster.chillTimer = Math.max(bzCaster.chillTimer, 0.5);
             }
-            if (died) this.handleWizardKilled(w, false, emit);
+            if (died && this.handleWizardKilled(w, false, emit)) return events;
           }
         }
         for (const sk of this.skeletons) {
@@ -1353,7 +1356,7 @@ export class MatchSimulation {
           }
           this.recordHitMetric(sw.ownerId, w.id, 'crypt_swarm', emit);
           emit({ type: 'crypt_swarm_hit', x: w.position.x, z: w.position.z, isEnemy: sw.isEnemy });
-          if (died) this.handleWizardKilled(w, false, emit);
+          if (died && this.handleWizardKilled(w, false, emit)) return events;
         }
       }
 
@@ -1426,7 +1429,7 @@ export class MatchSimulation {
     if (emitBurn) this.burnParticleTimer = 0;
 
     for (const w of this.wizards) {
-      if (!w.alive || this.roundSettled) {
+      if (!w.alive) {
         w.inDangerZone = false;
         continue;
       }
@@ -1454,25 +1457,13 @@ export class MatchSimulation {
             }
           }
           if (emitBurn) {
-            emit({ type: 'wizard_burn', x: w.position.x, z: w.position.z });
+            emit({ type: 'wizard_burn', wizardId: w.id, x: w.position.x, z: w.position.z });
           }
           if (died) {
             w.diedToLava = true;
-            this.handleWizardKilled(w, true, emit);
+            if (this.handleWizardKilled(w, true, emit)) return events;
           }
         }
-      }
-    }
-
-    if (this.emitEventsEnabled && this.shrinkSim.currentRadius < PHYSICS.ARENA_RADIUS - 0.15) {
-      this.lavaRimParticleTimer += dt;
-      if (this.lavaRimParticleTimer >= 0.12) {
-        this.lavaRimParticleTimer = 0;
-        const a = this.rng() * Math.PI * 2;
-        const r =
-          this.shrinkSim.currentRadius +
-          this.rng() * Math.max(0.4, PHYSICS.ARENA_RADIUS - this.shrinkSim.currentRadius);
-        emit({ type: 'lava_rim_ember', x: Math.cos(a) * r, z: Math.sin(a) * r });
       }
     }
 
@@ -1708,6 +1699,7 @@ export class MatchSimulation {
 
               emit({
                 type: 'swap_tether',
+                casterId: caster.id,
                 fromX: oldCasterX,
                 fromZ: oldCasterZ,
                 toX: oldObsX,
@@ -1762,7 +1754,7 @@ export class MatchSimulation {
 
           if (destroyed) {
             if (obs.kind === 'stone_pillar') {
-              this.lastPillarBreakerId = fb.friendlyOwnerId ?? fb.ownerId;
+              this.pillarBreakers.set(obs.id, fb.friendlyOwnerId ?? fb.ownerId);
             }
             this.env.onObstacleDestroyed?.(obs);
           }
@@ -1780,7 +1772,7 @@ export class MatchSimulation {
               if (dist <= MAP5_ARCANE.CRYSTAL_BLAST_RADIUS + w.radius) {
                 const nx = dist > 1e-4 ? dx / dist : 1;
                 const nz = dist > 1e-4 ? dz / dist : 0;
-                applyKnockback(w, nx, nz, MAP5_ARCANE.CRYSTAL_BLAST_KNOCKBACK);
+                this.applyAttributedKnockback(crystalBreakerId, w, nx, nz, MAP5_ARCANE.CRYSTAL_BLAST_KNOCKBACK);
                 const prevHp = w.hp;
                 const died = this.applySpellDamageRaw(w, MAP5_ARCANE.CRYSTAL_BLAST_DAMAGE, emit);
                 const actualLoss = Math.max(0, prevHp - w.hp);
@@ -1790,7 +1782,7 @@ export class MatchSimulation {
                   this.lastAttackerByVictim.set(w.id, crystalBreakerId);
                 }
                 emit({ type: 'wizard_hit', wizardId: w.id, attackerId: crystalBreakerId, kind: 'crystal' });
-                if (died) this.handleWizardKilled(w, false, emit);
+                if (died && this.handleWizardKilled(w, false, emit)) return events;
               }
             }
           }
@@ -1829,6 +1821,7 @@ export class MatchSimulation {
               caster.prevPosition.copy(caster.position);
               emit({
                 type: 'swap_tether',
+                casterId: caster.id,
                 fromX: cx,
                 fromZ: cz,
                 toX: sx,
@@ -1982,23 +1975,26 @@ export class MatchSimulation {
               wizard.lastKnockedById = caster.id;
               wizard.lastKnockedTimer = ECONOMY.LAVA_EXECUTION_WINDOW_SEC;
               const swapDmg = fb.damage > 0 ? fb.damage : COMBAT.SWAP_HIT_DAMAGE;
+              const before = wizard.hp;
+              const died = swapDmg > 0 && this.applySpellDamageWithEconomy(caster, wizard, swapDmg, false, emit);
               if (swapDmg > 0) {
-                const died = this.applySpellDamageWithEconomy(caster, wizard, swapDmg, false, emit);
                 if (wizard.iceArmorTimer > 0) {
                   this.applyChill(caster, COMBAT.ICE_BOLT_SLOW_DURATION);
                 }
-                if (died) this.handleWizardKilled(wizard, false, emit);
               }
               this.recordHitMetric(caster.id, wizard.id, 'swap_orb', emit);
               emit({
                 type: 'swap_tether',
+                casterId: caster.id,
                 fromX: cx,
                 fromZ: cz,
                 toX: wx,
                 toZ: wz,
                 targetKind: 'wizard',
-                damage: swapDmg,
+                targetId: wizard.id,
+                damage: before - wizard.hp,
               });
+              if (died && this.handleWizardKilled(wizard, false, emit)) return events;
             }
             break;
           }
@@ -2048,11 +2044,7 @@ export class MatchSimulation {
             }
           }
 
-          this.recordHitMetric(fb.ownerId, wizard.id, fb.kind, emit);
-
-          if (died) {
-            this.handleWizardKilled(wizard, false, emit);
-          }
+          this.recordHitMetric(fb.friendlyOwnerId ?? fb.ownerId, wizard.id, fb.kind, emit);
 
           if (fb.kind === 'ricochet') {
             this.applyProjectileBounce(fb, wizard.position.x, wizard.position.z, wizard.radius, wizard.id);
@@ -2074,6 +2066,7 @@ export class MatchSimulation {
               playSound: true,
             });
           }
+          if (died && this.handleWizardKilled(wizard, false, emit)) return events;
           break;
         }
       }
@@ -2397,9 +2390,17 @@ export class MatchSimulation {
     applyPostSlow = true,
   ): void {
     const force = baseForce * (attacker?.outgoingKbMult ?? 1.0);
-    applyKnockback(victim, dirX, dirZ, force, applyPostSlow);
-    if (attacker && attacker.id !== victim.id && force > 0) {
-      victim.lastKnockedById = attacker.id;
+    this.applyAttributedKnockback(attacker?.id ?? null, victim, dirX, dirZ, force, applyPostSlow);
+  }
+
+  // Environmental impulses have fixed strength, independent of the breaker's equipment.
+  private applyAttributedKnockback(
+    sourceId: string | null, victim: SimWizardState, dirX: number, dirZ: number,
+    force: number, applyPostSlow = true,
+  ): void {
+    const applied = applyKnockback(victim, dirX, dirZ, force, applyPostSlow);
+    if (applied && sourceId && sourceId !== victim.id && force > 0) {
+      victim.lastKnockedById = sourceId;
       victim.lastKnockedTimer = ECONOMY.LAVA_EXECUTION_WINDOW_SEC;
     }
   }
@@ -2429,16 +2430,13 @@ export class MatchSimulation {
     }
   }
 
+  /** True means the final knockout ended this tick, including any pending hits. */
   private handleWizardKilled(
     wizard: SimWizardState,
     killedByLava: boolean,
     emit: (ev: CombatEvent) => void,
-  ): void {
-    if (this.roundSettled) return;
-
-    if (!this.roundElimOrder.includes(wizard.id)) {
-      this.roundElimOrder.push(wizard.id);
-    }
+  ): boolean {
+    this.roundElimOrder.push(wizard.id);
 
     const kbKiller =
       killedByLava &&
@@ -2494,9 +2492,12 @@ export class MatchSimulation {
         rankingIds: this.getRanking().map((w) => w.id),
       });
     }
+    return shouldEnd;
   }
 
   private resolvePillarSlamImpact(impact: SimPillarImpact, emit: (ev: CombatEvent) => void): void {
+    const breaker = this.pillarBreakers.get(impact.pillarId) ?? null;
+    this.pillarBreakers.delete(impact.pillarId);
     const hitLabels: string[] = [];
     for (const w of this.wizards) {
       if (!w.alive) continue;
@@ -2513,23 +2514,20 @@ export class MatchSimulation {
           impact.halfWidth,
         )
       ) {
-        applyKnockback(w, impact.dirX, impact.dirZ, MAP2_PILLARS.FALL_KNOCKBACK);
+        this.applyAttributedKnockback(breaker, w, impact.dirX, impact.dirZ, MAP2_PILLARS.FALL_KNOCKBACK);
         const prevHp = w.hp;
         const died = this.applyRawDamage(w, impact.damage, emit);
         const actualLoss = Math.max(0, prevHp - w.hp);
         hitLabels.push(w.displayLabel);
 
-        const creditId =
-          this.lastPillarBreakerId && this.lastPillarBreakerId !== w.id
-            ? this.lastPillarBreakerId
-            : (this.lastAttackerByVictim.get(w.id) ?? null);
-        if (actualLoss > 0 && creditId && creditId !== w.id) {
+        const creditId = breaker === w.id ? null : breaker;
+        if (actualLoss > 0 && creditId) {
           const cred = this.wizardById.get(creditId);
           if (cred) cred.indirectDmgDealt += actualLoss;
           this.lastAttackerByVictim.set(w.id, creditId);
         }
         this.recordHitMetric(creditId, w.id, 'pillar', emit);
-        if (died) this.handleWizardKilled(w, false, emit);
+        if (died && this.handleWizardKilled(w, false, emit)) break;
       }
     }
     emit({ type: 'pillar_slam', impact, hitWizardLabels: hitLabels });
@@ -2838,6 +2836,7 @@ export class MatchSimulation {
     if (emitSwapTether) {
       emit({
         type: 'swap_tether',
+        casterId: wizard.id,
         fromX,
         fromZ,
         toX: wizard.position.x,

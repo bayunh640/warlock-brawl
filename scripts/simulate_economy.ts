@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { createRng } from '../src/core/GameRandom.ts';
 import type { BotDifficulty } from '../src/ai/BotController.ts';
 import {
   CONFIGURABLE_SKILL_IDS,
@@ -16,6 +17,8 @@ import {
   CONSUMABLE_CATALOG,
   CONSUMABLE_LIST,
   ECONOMY,
+  FFA_RANK_POINTS,
+  compareTiedPlayers,
   PASSIVE_ITEM_LIST,
   SKILL_UNLOCK_COSTS,
   buyConsumable,
@@ -37,21 +40,10 @@ import {
   type SimEnvironment,
   type SimObstacle,
 } from '../src/core/MatchSimulation.ts';
-import { generateRandomTreeLayout } from '../src/maps/MapManager.ts';
+import { generateRandomTreeLayout } from '../src/maps/MapLayouts.ts';
 
 type ShopArchetype = 'wide_skills' | 'tall_upgrades' | 'item_tempo';
 const ARCHETYPES: ShopArchetype[] = ['wide_skills', 'tall_upgrades', 'item_tempo'];
-
-function createRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function shuffle<T>(arr: readonly T[], rng: () => number): T[] {
   const copy = [...arr];
@@ -62,10 +54,8 @@ function shuffle<T>(arr: readonly T[], rng: () => number): T[] {
   return copy;
 }
 
-/**
- * Unbiased randomized shopper obeying all real economy rules so every skill, item,
- * consumable, and strategy archetype receives fair causal sample counts.
- */
+// Randomized builds obey the same budget rules. Wealth and prior wins still
+// affect who can afford each item, so holder win rates are observational.
 function shopFairStrategy(
   state: ParticipantEconomyState,
   archetype: ShopArchetype,
@@ -134,8 +124,7 @@ function shopFairStrategy(
     return;
   }
 
-  // From R3+, ~35% of bots prioritize grabbing an active scroll early so even 11G Mirror Scroll
-  // gets fair causal sampling vs spending that gold on skills/items.
+  // After unlock, sample expensive scrolls before skills and items 35% of the time.
   if (roundNumber >= ECONOMY.CONSUMABLE_UNLOCK_ROUND && state.consumable === null && rng() < 0.35) {
     tryBuyRandomScroll();
   }
@@ -281,12 +270,14 @@ function runEconomyRound(
     sim.step(PHYSICS.FIXED_DT);
   }
 
+  if (!sim.roundSettled) throw new Error(`No winner after ${maxTicks} simulation ticks`);
   const placementsMap = sim.getPlacements();
-  const placements = sim.wizards.map((w) => placementsMap.get(w.id) ?? playerCount);
+  const placements = sim.wizards.map((w) => placementsMap.get(w.id)!);
   const winnerIdx = placements.indexOf(1);
+  if (winnerIdx < 0) throw new Error('Missing first place in round results');
 
   return {
-    winnerIdx: winnerIdx >= 0 ? winnerIdx : 0,
+    winnerIdx,
     placements,
     damageDealt: sim.wizards.map((w) => w.damageDealt),
     indirectDmgDealt: sim.wizards.map((w) => w.indirectDmgDealt),
@@ -390,7 +381,6 @@ interface RawEconomyShard {
   consByRound: Record<ScrollRoundKey, Record<ConsumableId | 'none', ConsRoundBucket>>;
 }
 
-const RANK_POINTS = [0, 4, 2, 1, 0];
 
 function runTournamentShard(
   numTournaments: number,
@@ -492,7 +482,6 @@ function runTournamentShard(
     const econs = indices.map(() => createInitialEconomyState());
     const archetypes = indices.map(() => ARCHETYPES[Math.floor(rng() * ARCHETYPES.length)]);
     const totalPoints = new Array<number>(playerCount).fill(0);
-    const totalDmg = new Array<number>(playerCount).fill(0);
     const cumGold = new Array<number>(playerCount).fill(ECONOMY.ROUND_STIPENDS[0]);
     const r1Starter: Array<ConfigurableSkillId | null> = new Array(playerCount).fill(null);
     const botRoundHistory: Array<
@@ -561,8 +550,7 @@ function runTournamentShard(
           if (wonRound) snowball.loseStreak2Wins += 1;
           if (res.placements[b] <= 2) snowball.loseStreak2Top2 += 1;
         }
-        totalPoints[b] += RANK_POINTS[res.placements[b]];
-        totalDmg[b] += res.damageDealt[b];
+        totalPoints[b] += FFA_RANK_POINTS[res.placements[b]];
         directDmgSum += res.damageDealt[b];
         indirectCreditedSum += res.indirectDmgDealt[b];
         lavaDmgTakenSum += res.lavaDmgTaken[b];
@@ -623,8 +611,7 @@ function runTournamentShard(
 
     const order = indices.slice().sort((a, b) => {
       if (totalPoints[b] !== totalPoints[a]) return totalPoints[b] - totalPoints[a];
-      if (econs[b].wins !== econs[a].wins) return econs[b].wins - econs[a].wins;
-      return totalDmg[b] - totalDmg[a];
+      return compareTiedPlayers(econs[a], econs[b]);
     });
     const tRank = new Array<number>(playerCount).fill(0);
     order.forEach((bIdx, rank) => {
@@ -755,35 +742,31 @@ const execFileAsync = promisify(execFile);
 async function runMain(): Promise<void> {
   const args = process.argv.slice(2);
   if (args[0] === '--worker') {
-    try {
-      os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-    } catch {
-      // ignore if unsupported
-    }
-    const count = Number(args[1]);
-    const seed = Number(args[2]);
-    const outFile = args[3];
-    const offset = Number(args[4] ?? 0);
-    const playerCount = Number(args[5] ?? 4);
-    const shard = runTournamentShard(count, seed, offset, playerCount);
-    fs.writeFileSync(outFile, JSON.stringify(shard), 'utf8');
+    const low = os.constants.priority.PRIORITY_BELOW_NORMAL;
+    if (os.getPriority() < low) os.setPriority(process.pid, low);
+    const [count, seed, offset, playerCount] = args.slice(1).map(Number);
+    process.stdout.write(JSON.stringify(runTournamentShard(count, seed, offset, playerCount)));
     return;
   }
 
-  const is1v1 = args.includes('--1v1');
-  const playerCount = is1v1 ? 2 : 4;
+  const playerCount = args.includes('--1v1') ? 2 : 4;
   const workersArgIdx = args.indexOf('--workers');
-  const requestedWorkers = workersArgIdx >= 0 ? Number(args[workersArgIdx + 1]) : 2;
-  const numArg = args.find((a, idx) => !a.startsWith('--') && idx !== workersArgIdx + 1);
-  const TOTAL_TOURNAMENTS = Number(numArg ?? 500);
-  const workers = Math.max(1, Math.min(requestedWorkers || 2, os.availableParallelism()));
+  const requestedWorkers = workersArgIdx < 0 ? 2 : Number(args[workersArgIdx + 1]);
+  const positionals = args.filter((a, i) =>
+    a !== '--1v1' && (workersArgIdx < 0 || (i !== workersArgIdx && i !== workersArgIdx + 1)));
+  const TOTAL_TOURNAMENTS = Number(positionals[0] ?? 500);
+  if (positionals.length > 1 || !Number.isSafeInteger(TOTAL_TOURNAMENTS) || TOTAL_TOURNAMENTS <= 0
+    || !Number.isInteger(requestedWorkers) || requestedWorkers < 1 || requestedWorkers > 3) {
+    throw new Error('Usage: node scripts/simulate_economy.ts [tournaments] [--workers 1..3] [--1v1]');
+  }
+  const workers = Math.min(requestedWorkers, os.availableParallelism(), TOTAL_TOURNAMENTS);
   console.log(
     `=== Warlock Brawl ${TOTAL_TOURNAMENTS.toLocaleString()}-Tournament (x6 Rounds = ${(TOTAL_TOURNAMENTS * 6).toLocaleString()} Rounds) ${playerCount}-Bot Economy Simulation [Unified MatchSimulation] (${workers} low-priority workers) ===`,
   );
 
   const scriptFile = path.resolve(process.cwd(), 'scripts/simulate_economy.ts');
-  const tmpFiles: string[] = [];
-  const tasks: Array<Promise<void>> = [];
+  const tasks: Array<Promise<RawEconomyShard>> = [];
+  const seeds = Array.from({ length: workers }, (_, i) => 20261201 + i * 97);
 
   const baseChunk = Math.floor(TOTAL_TOURNAMENTS / workers);
   const rem = TOTAL_TOURNAMENTS % workers;
@@ -792,9 +775,6 @@ async function runMain(): Promise<void> {
 
   for (let w = 0; w < workers; w++) {
     const count = baseChunk + (w < rem ? 1 : 0);
-    if (count <= 0) continue;
-    const outFile = path.resolve(process.cwd(), `scripts/.tmp_econ_${w}.json`);
-    tmpFiles.push(outFile);
     const curOff = offset;
     offset += count;
     tasks.push(
@@ -802,25 +782,15 @@ async function runMain(): Promise<void> {
         scriptFile,
         '--worker',
         String(count),
-        String(20261200 + w * 97 + 1),
-        outFile,
+        String(seeds[w]),
         String(curOff),
         String(playerCount),
-      ]).then(() => undefined),
+      ]).then(({ stdout }) => JSON.parse(stdout) as RawEconomyShard),
     );
   }
 
-  await Promise.all(tasks);
-
-  const shards = tmpFiles.map((f) => {
-    const data = JSON.parse(fs.readFileSync(f, 'utf8')) as RawEconomyShard;
-    try {
-      fs.unlinkSync(f);
-    } catch {
-      // ignore
-    }
-    return data;
-  });
+  // A worker returns one small aggregate. No shared filenames between runs.
+  const shards = await Promise.all(tasks);
 
   const mergeBucket = (dst: StatBucket, src: StatBucket) => {
     dst.picks += src.picks;
@@ -925,7 +895,7 @@ async function runMain(): Promise<void> {
 
   const sb = merged.snowball;
   console.log(`\n=== 0. 滚雪球 & 首淘翻盘专项指标 (${playerCount}-Bot 6回合) ===`);
-  console.log('| 回合 | R1第1名吃鸡率 | R1第1名金币差 | R1首淘(第4名)吃鸡率 | R1首淘前二率 | R1首淘金币差 |');
+  console.log(`| 回合 | R1第1名吃鸡率 | R1第1名金币差 | R1首淘(第${playerCount}名)吃鸡率 | R1首淘前二率 | R1首淘金币差 |`);
   console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
   for (let k = 0; k < 5; k++) {
     const wGap = sb.r1WinnerGoldGapSum[k] / N;
@@ -938,7 +908,7 @@ async function runMain(): Promise<void> {
   const r2to6LastAvg = (sb.r1LastLaterWins.reduce((a, b) => a + b, 0) / (N * 5)) * 100;
   const r2to6LastTop2 = (sb.r1LastLaterTop2.reduce((a, b) => a + b, 0) / (N * 5)) * 100;
   console.log(`R1 第1名 后续 R2~R6 平均单局吃鸡率: ${r2to6Avg.toFixed(2)}% (基准 ${(100 / playerCount).toFixed(1)}%)`);
-  console.log(`R1 首淘(第4名) 后续 R2~R6 平均单局吃鸡率: ${r2to6LastAvg.toFixed(2)}% | 平均前二率: ${r2to6LastTop2.toFixed(1)}%`);
+  console.log(`R1 首淘(第${playerCount}名) 后续 R2~R6 平均单局吃鸡率: ${r2to6LastAvg.toFixed(2)}% | 平均前二率: ${r2to6LastTop2.toFixed(1)}%`);
   if (sb.loseStreak2Rounds > 0) {
     console.log(
       `2+ 连败吃满 +4G 补贴后的下回合反击: 吃鸡率 ${((sb.loseStreak2Wins / sb.loseStreak2Rounds) * 100).toFixed(2)}% | 前二率 ${((sb.loseStreak2Top2 / sb.loseStreak2Rounds) * 100).toFixed(2)}% (${sb.loseStreak2Rounds} 局)`,
@@ -973,6 +943,9 @@ async function runMain(): Promise<void> {
     );
   }
 
+  const baseWin = (100 / playerCount).toFixed(2);
+  const roundPoints = FFA_RANK_POINTS.slice(1, playerCount + 1).reduce<number>((sum, n) => sum + n, 0);
+  const basePoints = (roundPoints * ECONOMY.TOTAL_ROUNDS / playerCount).toFixed(2);
   const skillRows = CONFIGURABLE_SKILL_IDS.map((id) => {
     const f = merged.skillFinal[id];
     const s = merged.skillStarter[id];
@@ -990,7 +963,7 @@ async function runMain(): Promise<void> {
     };
   }).sort((a, b) => b.winRate - a.winRate);
 
-  console.log('\n=== 1. 技能 6 回合经济赛胜率排行 (基准 25.00% / 均分 10.50) ===');
+  console.log(`\n=== 1. 技能 6 回合经济赛胜率排行 (基准 ${baseWin}% / 均分 ${basePoints}) ===`);
   console.log('| 技能 | 价格 | 终局胜率 | R1首发胜率 | 前二率 | 均积分 | 均终局Lv | 场次 |');
   console.log('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
   for (const r of skillRows) {
@@ -1012,7 +985,7 @@ async function runMain(): Promise<void> {
     };
   }).sort((a, b) => b.winRate - a.winRate);
 
-  console.log('\n=== 2. 8 件被动装备 6 回合胜率排行 (基准 25.00% / 均分 10.50) ===');
+  console.log(`\n=== 2. 8 件被动装备 6 回合胜率排行 (基准 ${baseWin}% / 均分 ${basePoints}) ===`);
   console.log('| 装备 | 价格 | 锦标赛胜率 | 前二率 | 均积分 | 购买次数 |');
   console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
   for (const r of itemRows) {
@@ -1039,7 +1012,7 @@ async function runMain(): Promise<void> {
     const cb = merged.consStats[b as ConsumableId | 'none'];
     return cb.roundWins / Math.max(1, cb.rounds) - ca.roundWins / Math.max(1, ca.rounds);
   }) as Array<ConsumableId | 'none'>;
-  console.log(`\n=== 3. 主动卷轴消耗品 R4~R6 单回合胜率排行 (基准 25.00%) ===`);
+  console.log(`\n=== 3. 主动卷轴消耗品 R4~R6 单回合胜率排行 (基准 ${baseWin}%) ===`);
   console.log('| 卷轴 | 持有单回合胜率 | 持有前二率 | 触发率 | 触发回合胜率 | 持有回合数 |');
   console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
   for (const k of consKeys) {
@@ -1097,6 +1070,13 @@ async function runMain(): Promise<void> {
     JSON.stringify(
       {
         tournaments: N,
+        setup: { playerCount, seeds, rounds: totalRounds, maps: ['map0', 'map1'], difficulty: 'high' },
+        directDamage: merged.directDmgSum,
+        lavaDamage: merged.lavaDmgTakenSum,
+        totalDeaths,
+        lavaDeaths: merged.lavaDeathsTotal,
+        averageSeconds: merged.roundDurationSum / totalRounds,
+        snowball: merged.snowball,
         skillRows,
         itemRows,
         consStats: merged.consStats,

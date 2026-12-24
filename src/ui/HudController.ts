@@ -22,6 +22,8 @@ import {
   DEFAULT_KEYBINDS,
   KEYBIND_LABELS,
   formatKeyCode,
+  isBindableCode,
+  settingsNotice,
   savePersistedSettings,
   type BindAction,
   type PersistedSettings,
@@ -50,10 +52,12 @@ interface ConsumableSlotUi {
 
 export interface HudCallbacks {
   getSettings: () => PersistedSettings;
+  getCharacterStyle: () => PersistedSettings['characterStyle'];
   isMatchPaused: () => boolean;
   getMatchMode: () => 'economy' | 'quick';
   getScreenState: () => 'title' | 'shop' | 'playing';
   isAudioMuted: () => boolean;
+  onSelection: () => void;
   onSelectHero: (heroId: HeroId) => void;
   onSelectQuickMap: (mapId: MapId) => void;
   onConfirmEconomyHero: (heroId: HeroId) => void;
@@ -68,7 +72,6 @@ export interface HudCallbacks {
   onChangeBotDifficulty: (diff: BotDifficulty) => void;
   onKeybindsUpdated: () => void;
   onSwitchInGameMap: (mapId: MapId) => void;
-  onResetRound: () => void;
   onManualShrink: () => void;
   onPostRoundAction: () => void;
   onPauseToTitle: () => void;
@@ -76,7 +79,6 @@ export interface HudCallbacks {
 
 export interface HudUpdateSnapshot {
   player: SimWizardState;
-  bots: SimWizardState[];
   wizards: SimWizardState[];
   shrinkSim: ShrinkZoneSimulation;
   terrainSummary: string;
@@ -98,7 +100,7 @@ export interface HudUpdateSnapshot {
  */
 export class HudController {
   // Screen & Modal DOM
-  private readonly screenTitle = document.getElementById('screen-title');
+  private readonly screenTitle = document.getElementById('screen-title')!;
   private readonly modalEconomyHero = document.getElementById('modal-economy-hero');
   private readonly modalLoadout = document.getElementById('modal-loadout');
   private readonly modalSettings = document.getElementById('modal-settings');
@@ -142,6 +144,10 @@ export class HudController {
   private readonly hudGearText = document.getElementById('hud-gear-text');
   private readonly skillBarEl = document.getElementById('skill-bar');
   private readonly hudControlsHint = document.getElementById('hud-controls-hint');
+  private readonly controls = document.querySelector<HTMLDetailsElement>('.hud-controls')!;
+  private readonly diagnostics = document.getElementById('hud-details') as HTMLDetailsElement;
+  private readonly hudAlive = document.getElementById('hud-alive')!;
+  private readonly hudRadius = document.getElementById('hud-radius')!;
   private readonly hudMap = document.getElementById('hud-map');
   private readonly hudTerrainRow = document.getElementById('hud-terrain-row');
   private readonly hudTerrain = document.getElementById('hud-terrain');
@@ -169,6 +175,7 @@ export class HudController {
   public readonly btnVictoryReplay = document.getElementById('btn-victory-replay');
   public readonly vicTime = document.getElementById('vic-time');
   public readonly vicHits = document.getElementById('vic-hits');
+  public readonly vicSpecialLabel = document.getElementById('vic-special-label')!;
   public readonly vicSpecial = document.getElementById('vic-special');
 
   private readonly hpPanel = document.getElementById('hp-panel');
@@ -189,6 +196,8 @@ export class HudController {
   private consumableSlotUi: ConsumableSlotUi | null = null;
   private selectedLoadoutSlot = 1;
   private pendingEconomyHero: HeroId = 'neon_cat';
+  private readonly bindNotice = document.getElementById('bind-notice')!;
+  private readonly storageNotice = document.getElementById('storage-notice')!;
   private listeningBindAction: BindAction | null = null;
   private toastTimeoutId = 0;
   private readonly detachLoadoutSwap: (() => void) | null = null;
@@ -207,8 +216,12 @@ export class HudController {
   }
 
   private bindEvents(): void {
+    this.controls.addEventListener('click', (event) => {
+      if (event.target instanceof HTMLButtonElement) this.controls.open = false;
+    }, true);
     this.quickMapPicker?.querySelectorAll<HTMLButtonElement>('button[data-map]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        this.cb.onSelection();
         this.cb.onSelectQuickMap(btn.dataset.map as MapId);
       });
     });
@@ -218,7 +231,6 @@ export class HudController {
     this.menuStartBtn?.addEventListener('click', () => this.cb.onStartPrimary());
     this.menuStartQuickBtn?.addEventListener('click', () => this.openQuickSetupModal());
     document.getElementById('menu-settings')?.addEventListener('click', () => this.openSettingsModal());
-    document.getElementById('exit-return')?.addEventListener('click', () => this.cb.onReturnToTitle());
 
     // Economy hero-select modal controls
     document.getElementById('econ-hero-cancel')?.addEventListener('click', () => this.closeEconomyHeroModal());
@@ -320,7 +332,7 @@ export class HudController {
     // In-game HUD controls
     document.getElementById('btn-back-menu')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.cb.onReturnToTitle();
+      this.cb.onPauseToTitle();
     });
     document.getElementById('btn-death-menu')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -356,7 +368,7 @@ export class HudController {
 
     document.getElementById('btn-reset')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.cb.onResetRound();
+      this.cb.onPostRoundAction();
     });
     document.getElementById('btn-shrink')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -373,8 +385,11 @@ export class HudController {
   }
 
   public setScreenVisibility(screen: 'title' | 'shop' | 'playing', matchMode: 'economy' | 'quick'): void {
-    this.screenTitle?.classList.toggle('hidden', screen !== 'title');
+    this.screenTitle.classList.toggle('hidden', screen !== 'title');
+    this.screenTitle.inert = false;
     this.hudIngame?.classList.toggle('hidden', screen !== 'playing');
+    this.controls.open = false;
+    this.diagnostics.open = false;
     if (screen !== 'title') {
       this.modalEconomyHero?.classList.add('hidden');
       this.modalLoadout?.classList.add('hidden');
@@ -395,7 +410,7 @@ export class HudController {
   public hideResultBanners(): void {
     this.deathBanner?.classList.remove('visible');
     this.victoryBanner?.classList.remove('visible');
-    this.hudIngame?.classList.remove('victory-showcase');
+    this.setVictoryShowcase(false);
     this.hudSpectateBar?.classList.add('hidden');
     this.hudWinnerPill?.classList.add('hidden');
   }
@@ -419,7 +434,11 @@ export class HudController {
 
   public setVictoryShowcase(active: boolean): void {
     this.hudIngame?.classList.toggle('victory-showcase', active);
+    this.controls.parentElement!.inert = active;
+    this.diagnostics.inert = active;
     if (active) {
+      this.controls.open = false;
+      this.diagnostics.open = false;
       this.hudSpectateBar?.classList.add('hidden');
     }
   }
@@ -427,7 +446,7 @@ export class HudController {
   public setSpectateBanner(visible: boolean, text?: string): void {
     if (!this.hudSpectateBar) return;
     this.hudSpectateBar.classList.toggle('hidden', !visible);
-    if (visible && text) {
+    if (visible && text && text !== this.hudSpectateBar.textContent) {
       this.hudSpectateBar.textContent = text;
     }
   }
@@ -467,7 +486,7 @@ export class HudController {
       this.settingsShadowToggle.classList.toggle('active', s.shadowsEnabled);
     }
     if (this.settingsModelToggle) {
-      const isVoxel = s.characterStyle === 'voxel';
+      const isVoxel = this.cb.getCharacterStyle() === 'voxel';
       this.settingsModelToggle.textContent = isVoxel ? '🧱 体素 Q 版' : '🎀 GLB 高精模';
       this.settingsModelToggle.classList.toggle('active', isVoxel);
     }
@@ -502,14 +521,15 @@ export class HudController {
     const paused = this.cb.isMatchPaused();
     const mode = this.cb.getMatchMode();
 
+    this.screenTitle?.classList.toggle('is-paused', paused);
     if (this.menuResumeBtn) this.menuResumeBtn.classList.toggle('hidden', !paused);
     if (this.menuReturnMainBtn) this.menuReturnMainBtn.classList.toggle('hidden', !paused);
     if (this.menuStartBtn) {
-      this.menuStartBtn.textContent = paused
-        ? mode === 'economy'
-          ? '重开 6 回合经济赛'
-          : '重新开始本局'
-        : '开始 6 回合经济赛（商店发育）';
+      this.menuStartBtn.querySelector('strong')!.textContent = paused
+        ? mode === 'economy' ? '重开经济赛' : '重新开始本局'
+        : '六回合经济赛';
+      this.menuStartBtn.querySelector('small')!.textContent = paused
+        ? '放弃当前对局，重新开始' : '回合间购买法术与装备，争夺总冠军';
       this.menuStartBtn.classList.toggle('primary', !paused);
     }
     if (this.menuStartQuickBtn) this.menuStartQuickBtn.classList.toggle('hidden', paused);
@@ -553,6 +573,7 @@ export class HudController {
       card.type = 'button';
       card.className = `hero-card ${selected ? 'selected' : ''}`;
       card.dataset.hero = hero.id;
+      card.setAttribute('aria-pressed', String(selected));
       card.style.setProperty('--hero-accent', hero.tagColor);
       card.innerHTML = `
         <div class="hero-avatar-wrap">
@@ -562,7 +583,11 @@ export class HudController {
         <div class="hero-name">${hero.name}</div>
         <div class="hero-title">${hero.title}</div>
       `;
-      card.onclick = () => onPick(hero.id);
+      card.onclick = () => {
+        this.cb.onSelection();
+        onPick(hero.id);
+        container.querySelector<HTMLButtonElement>('.hero-card.selected')?.focus({ preventScroll: true });
+      };
       grid.appendChild(card);
     }
     container.appendChild(grid);
@@ -570,12 +595,16 @@ export class HudController {
 
   public openEconomyHeroModal(): void {
     this.pendingEconomyHero = this.cb.getSettings().selectedHero;
+    this.screenTitle.inert = true;
     this.modalEconomyHero?.classList.remove('hidden');
     this.renderEconomyHeroModal();
+    this.econHeroPicker?.querySelector<HTMLButtonElement>('.hero-card.selected')?.focus();
   }
 
   public closeEconomyHeroModal(): void {
     this.modalEconomyHero?.classList.add('hidden');
+    this.screenTitle.inert = false;
+    this.menuStartBtn?.focus({ preventScroll: true });
   }
 
   private renderEconomyHeroModal(): void {
@@ -583,12 +612,9 @@ export class HudController {
     this.renderHeroPickerGrid(
       this.econHeroPicker,
       activeHero.id,
-      `已选出战：${activeHero.name} · ${activeHero.title}（确认后本场 6 回合经济赛锁定不可修改）`,
+      `已选　${activeHero.name} · ${activeHero.title}`,
       (heroId) => {
         this.pendingEconomyHero = heroId;
-        if (!this.cb.isMatchPaused()) {
-          this.cb.onSelectHero(heroId);
-        }
         this.renderEconomyHeroModal();
       },
     );
@@ -596,12 +622,16 @@ export class HudController {
 
   public openQuickSetupModal(): void {
     if (this.cb.getScreenState() !== 'title' || this.cb.isMatchPaused()) return;
+    this.screenTitle.inert = true;
     this.modalLoadout?.classList.remove('hidden');
     this.renderQuickSetupModal();
+    this.quickHeroPicker?.querySelector<HTMLButtonElement>('.hero-card.selected')?.focus();
   }
 
   public closeQuickSetupModal(): void {
     this.modalLoadout?.classList.add('hidden');
+    this.screenTitle.inert = false;
+    this.menuStartQuickBtn?.focus({ preventScroll: true });
     this.renderTitleScreenState();
   }
 
@@ -613,7 +643,7 @@ export class HudController {
     this.renderHeroPickerGrid(
       this.quickHeroPicker,
       activeHero.id,
-      `选择出战角色：${activeHero.name} · ${activeHero.title}（其余 3 位自动作为本局对手）`,
+      `出战角色　${activeHero.name}`,
       (heroId) => {
         this.cb.onSelectHero(heroId);
       },
@@ -621,6 +651,7 @@ export class HudController {
 
     this.quickMapPicker?.querySelectorAll<HTMLButtonElement>('button[data-map]').forEach((btn) => {
       const m = btn.dataset.map as MapId;
+      btn.setAttribute('aria-pressed', String(m === s.selectedMap));
       btn.classList.toggle('active', m === s.selectedMap && m === 'map0');
       btn.classList.toggle('map1-active', m === s.selectedMap && m === 'map1');
       btn.classList.toggle('map2-active', m === s.selectedMap && m === 'map2');
@@ -635,22 +666,24 @@ export class HudController {
     this.loadoutSlotsRow.innerHTML = '';
     allSlots.forEach((skillId, idx) => {
       const def = SKILL_CATALOG[skillId];
-      const schoolInfo = SKILL_SCHOOLS.find((sc) => sc.id === def.school);
-      const schoolTag = schoolInfo ? schoolInfo.name : '基础';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `loadout-slot-btn ${idx === 0 ? 'locked' : ''} ${idx === this.selectedLoadoutSlot ? 'selected' : ''}`;
       btn.innerHTML = `
-        <span class="loadout-slot-tag">${idx === 0 ? '固定' : schoolTag} [${formatKeyCode(slotKeyCodes[idx])}]</span>
+        <span class="loadout-slot-tag">${formatKeyCode(slotKeyCodes[idx])}</span>
         ${SKILL_ICON_SVGS[skillId]}
         <span class="skill-name">${def.name}</span>
       `;
+      btn.disabled = idx === 0;
+      btn.setAttribute('aria-pressed', String(idx === this.selectedLoadoutSlot));
       if (idx > 0) {
         btn.dataset.swapSlot = String(idx);
         btn.title = '左键点击选中 · 左键长按拖拽互换技能位置';
         btn.addEventListener('click', () => {
           this.selectedLoadoutSlot = idx;
+          this.cb.onSelection();
           this.renderQuickSetupModal();
+          this.loadoutSlotsRow?.querySelector<HTMLButtonElement>('.selected')?.focus({ preventScroll: true });
         });
       }
       this.loadoutSlotsRow!.appendChild(btn);
@@ -667,7 +700,7 @@ export class HudController {
       header.innerHTML = `
         <span style="color: ${school.accentHex};">● ${school.name}系</span>
         <span class="school-badge ${pickedSkillInSchool ? 'picked' : ''}">
-          ${pickedSkillInSchool ? `已选 1/1 · ${SKILL_CATALOG[pickedSkillInSchool].name}` : '未选 0/1'}
+          ${pickedSkillInSchool ? '已选' : '未选'}
         </span>
       `;
       section.appendChild(header);
@@ -682,6 +715,9 @@ export class HudController {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = `pool-card ${isEquipped ? 'equipped' : ''}`;
+        card.setAttribute('aria-pressed', String(isEquipped));
+        card.dataset.skill = skillId;
+        card.title = `${def.name} · 冷却 ${def.cooldown}s · ${def.summary}`;
         card.innerHTML = `
           ${SKILL_ICON_SVGS[skillId]}
           <div class="pool-card-info">
@@ -696,6 +732,8 @@ export class HudController {
         `;
         card.addEventListener('click', () => {
           this.assignSkillToSlot(this.selectedLoadoutSlot, skillId);
+          this.cb.onSelection();
+          this.skillPoolGrid?.querySelector<HTMLButtonElement>(`[data-skill="${skillId}"]`)?.focus({ preventScroll: true });
         });
         row.appendChild(card);
       }
@@ -744,7 +782,9 @@ export class HudController {
     if (this.settingsDevPwd) this.settingsDevPwd.value = '';
     this.settingsDevError?.classList.add('hidden');
     this.syncDeveloperPanel();
+    this.screenTitle.inert = true;
     this.modalSettings?.classList.remove('hidden');
+    document.getElementById('settings-close')?.focus();
     this.syncBotDifficultyButtons();
     this.renderSettingsModal();
   }
@@ -757,6 +797,8 @@ export class HudController {
     this.settingsDevError?.classList.add('hidden');
     this.syncDeveloperPanel();
     this.modalSettings?.classList.add('hidden');
+    this.screenTitle.inert = false;
+    document.getElementById('menu-settings')?.focus({ preventScroll: true });
     savePersistedSettings(this.cb.getSettings());
     this.cb.onKeybindsUpdated();
     this.renderTitleScreenState();
@@ -779,6 +821,9 @@ export class HudController {
     if (!this.settingsKeybindsList) return;
     const s = this.cb.getSettings();
     this.settingsKeybindsList.innerHTML = '';
+    this.storageNotice.textContent = settingsNotice;
+    this.bindNotice.textContent = this.listeningBindAction
+      ? '等待输入。R、X、M、1–6 和方向键已用于对局。' : '';
 
     for (const action of Object.keys(KEYBIND_LABELS) as BindAction[]) {
       const row = document.createElement('div');
@@ -790,12 +835,15 @@ export class HudController {
       const btn = document.createElement('button');
       btn.type = 'button';
       const isListening = this.listeningBindAction === action;
+      btn.dataset.action = action;
+      btn.setAttribute('aria-label', `${KEYBIND_LABELS[action]}，${formatKeyCode(s.keybinds[action])}`);
       btn.className = `keybind-btn ${isListening ? 'listening' : ''}`;
       btn.textContent = isListening ? '请按键...' : formatKeyCode(s.keybinds[action]);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.listeningBindAction = isListening ? null : action;
         this.renderSettingsModal();
+        this.settingsKeybindsList?.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.focus({ preventScroll: true });
       });
 
       row.append(label, btn);
@@ -806,6 +854,10 @@ export class HudController {
   private applyRebind(code: string): void {
     if (!this.listeningBindAction) return;
     const s = this.cb.getSettings();
+    if (!isBindableCode(code)) {
+      this.bindNotice.textContent = '此按键已保留或不受支持，请换一个键。按 Esc 取消。';
+      return;
+    }
     const targetAction = this.listeningBindAction;
     const oldCode = s.keybinds[targetAction];
 
@@ -820,12 +872,14 @@ export class HudController {
     savePersistedSettings(s);
     this.cb.onKeybindsUpdated();
     this.renderSettingsModal();
+    this.settingsKeybindsList?.querySelector<HTMLButtonElement>(`[data-action="${targetAction}"]`)?.focus({ preventScroll: true });
   }
 
   private readonly onRebindKeyDown = (event: KeyboardEvent): void => {
-    if (!this.listeningBindAction) return;
+    if (!this.listeningBindAction || event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.repeat) return;
     if (event.code === 'Escape') {
       this.listeningBindAction = null;
       this.renderSettingsModal();
@@ -836,8 +890,18 @@ export class HudController {
 
   private readonly onRebindMouseDown = (event: MouseEvent): void => {
     if (!this.listeningBindAction) return;
+    if (event.button === 0 && event.target instanceof Element && event.target.closest('button, input, a')) {
+      if (!event.target.closest('.keybind-btn')) {
+        this.listeningBindAction = null;
+        this.renderSettingsModal();
+      }
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
+    if (event.button === 2) {
+      window.addEventListener('contextmenu', (e) => e.preventDefault(), { once: true });
+    }
     this.applyRebind(`Mouse${event.button}`);
   };
 
@@ -990,7 +1054,11 @@ export class HudController {
     }
   }
 
-  public updateInGameHud(snap: HudUpdateSnapshot): void {
+  public get showingStats(): boolean {
+    return this.diagnostics.open;
+  }
+
+  private updateDiagnostics(snap: HudUpdateSnapshot): void {
     const p = snap.player;
     const inputSpeed = Math.hypot(p.inputVelocity.x, p.inputVelocity.z);
     const speedCap = p.alive ? getEffectiveMoveSpeed(p, PHYSICS.MOVE_SPEED) : 0;
@@ -1002,60 +1070,14 @@ export class HudController {
     }
 
     if (this.hudBotSkills) {
-      const aliveCount = snap.wizards.filter((w) => w.alive).length;
-      const diffLabel = BOT_DIFFICULTY_LABELS[this.cb.getSettings().botDifficulty];
-      const botHpLine = snap.bots
-        .map((b) => `${b.displayLabel.replace('AI ', '')}:${b.alive ? Math.ceil(b.hp) : '亡'}`)
-        .join(' | ');
-      this.hudBotSkills.textContent = `[${diffLabel}] 存活 ${aliveCount}/4 (${botHpLine})`;
-    }
-
-    if (this.hudZone) {
-      const rStr = snap.shrinkSim.currentRadius.toFixed(1);
-      const dps = snap.shrinkSim.getDamagePerSecond();
-      const warnRem = snap.roundSettled ? 0 : snap.shrinkSim.getWarningRemaining();
-      if (snap.roundSettled) {
-        this.hudZone.textContent = `R=${rStr} | 缩圈已停止`;
-      } else if (snap.shrinkSim.continuousMode) {
-        this.hudZone.textContent = `R=${rStr} | 持续缩圈 | ${dps.toFixed(1)}/s (+1/s)`;
-      } else if (warnRem > 0) {
-        this.hudZone.textContent = `⚠️ ${warnRem.toFixed(1)}s 后缩圈 | R=${rStr} | ${dps}/s`;
-      } else {
-        const nextSec = Math.max(0, snap.shrinkSim.timeUntilNextShrink).toFixed(1);
-        this.hudZone.textContent = `R=${rStr} | ${nextSec}s | ${dps}/s`;
+      const difficulty = BOT_DIFFICULTY_LABELS[this.cb.getSettings().botDifficulty];
+      let label = `[${difficulty}]`;
+      for (const bot of snap.wizards) {
+        if (!bot.isPlayer) label += `　${bot.displayLabel.replace('AI ', '')} ${bot.alive ? Math.ceil(bot.hp) : '亡'}`;
       }
-      this.hudZone.classList.toggle('zone-danger', !snap.roundSettled && p.inDangerZone);
-      this.hudZone.classList.toggle('zone-warning', !snap.roundSettled && !p.inDangerZone && warnRem > 0);
+      this.hudBotSkills.textContent = label;
     }
-
-    if (this.hudSurface) {
-      const tags: string[] = [];
-      if (p.onIce) tags.push('ICE (2×受力/打滑)');
-      if (p.inQuicksand) tags.push('QUICKSAND (-35%速/抗退)');
-      if (p.inBlackHole) tags.push(`GRAVITY (-${Math.round(p.blackHoleSlow * 100)}%速)`);
-      if (p.inBlizzard) tags.push(`BLIZZARD (-${Math.round(p.blizzardSlow * 100)}%速)`);
-      if (p.chillStacks > 0 && p.chillTimer > 0) {
-        tags.push(`CHILL×${p.chillStacks} (-${p.chillStacks * 10}%)`);
-      }
-      if (p.shieldHp > 0 && p.shieldTimer > 0) tags.push(`霸体盾 (${Math.ceil(p.shieldHp)})`);
-      if (p.iceArmorTimer > 0) tags.push(`ICE ARMOR (${p.iceArmorTimer.toFixed(1)}s)`);
-      if (p.frenzyScrollTimer > 0) tags.push(`🔥狂暴 (${p.frenzyScrollTimer.toFixed(1)}s)`);
-      if (p.flamewalkTimer > 0) tags.push(`🌋踏火回血 (${p.flamewalkTimer.toFixed(1)}s)`);
-      if (p.flashScrollTimer > 0) tags.push(`⚡闪光护佑 (${p.flashScrollTimer.toFixed(1)}s)`);
-      this.hudSurface.textContent = tags.length > 0 ? tags.join(' · ') : 'NORMAL';
-      this.hudSurface.classList.toggle(
-        'ice-active',
-        p.onIce ||
-          p.inQuicksand ||
-          p.inBlackHole ||
-          p.inBlizzard ||
-          p.iceArmorTimer > 0 ||
-          p.frenzyScrollTimer > 0 ||
-          p.flamewalkTimer > 0 ||
-          p.flashScrollTimer > 0,
-      );
-    }
-
+    this.hudRadius.textContent = `半径 ${snap.shrinkSim.currentRadius.toFixed(1)} · 岩浆 ${snap.shrinkSim.getDamagePerSecond().toFixed(1)} HP/s`;
     if (this.hudInputVel) {
       const curCells = inputSpeed / PHYSICS.GRID_CELL_SIZE;
       const capCells = speedCap / PHYSICS.GRID_CELL_SIZE;
@@ -1085,6 +1107,52 @@ export class HudController {
       this.hudHits.textContent = `${snap.hitsDealt} / ${snap.hitsTaken} | ${snap.clashCount}`;
     }
 
+  }
+
+  public updateInGameHud(snap: HudUpdateSnapshot): void {
+    const p = snap.player;
+    if (this.showingStats) this.updateDiagnostics(snap);
+    let alive = 0;
+    for (const w of snap.wizards) if (w.alive) alive++;
+    this.hudAlive.textContent = `存活 ${alive}/${snap.wizards.length}`;
+    if (this.hudZone) {
+      const warn = snap.shrinkSim.getWarningRemaining() > 0;
+      const seconds = Math.max(0, snap.shrinkSim.timeUntilNextShrink);
+      this.hudZone.textContent = p.inDangerZone && p.alive
+        ? `岩浆 −${snap.shrinkSim.getDamagePerSecond().toFixed(1)}/s`
+        : snap.shrinkSim.continuousMode ? '持续缩圈' : `${seconds.toFixed(1)}s 缩圈`;
+      this.hudZone.classList.toggle('zone-danger', p.inDangerZone && p.alive);
+      this.hudZone.classList.toggle('zone-warning', !p.inDangerZone && warn);
+    }
+
+    if (this.hudSurface) {
+      const tags: string[] = [];
+      if (p.onIce) tags.push('冰面 · 受力翻倍');
+      if (p.inQuicksand) tags.push('流沙 · 减速 35% / 抗退');
+      if (p.inBlackHole) tags.push(`引力 (-${Math.round(p.blackHoleSlow * 100)}%速)`);
+      if (p.inBlizzard) tags.push(`暴风雪 (-${Math.round(p.blizzardSlow * 100)}%速)`);
+      if (p.chillStacks > 0 && p.chillTimer > 0) {
+        tags.push(`寒冷×${p.chillStacks} (-${p.chillStacks * 10}%)`);
+      }
+      if (p.shieldHp > 0 && p.shieldTimer > 0) tags.push(`霸体盾 (${Math.ceil(p.shieldHp)})`);
+      if (p.iceArmorTimer > 0) tags.push(`冰甲 (${p.iceArmorTimer.toFixed(1)}s)`);
+      if (p.frenzyScrollTimer > 0) tags.push(`🔥狂暴 (${p.frenzyScrollTimer.toFixed(1)}s)`);
+      if (p.flamewalkTimer > 0) tags.push(`🌋踏火回血 (${p.flamewalkTimer.toFixed(1)}s)`);
+      if (p.flashScrollTimer > 0) tags.push(`⚡闪光护佑 (${p.flashScrollTimer.toFixed(1)}s)`);
+      this.hudSurface.textContent = tags.length > 0 ? tags.join(' · ') : '';
+      this.hudSurface.classList.toggle(
+        'ice-active',
+        p.onIce ||
+          p.inQuicksand ||
+          p.inBlackHole ||
+          p.inBlizzard ||
+          p.iceArmorTimer > 0 ||
+          p.frenzyScrollTimer > 0 ||
+          p.flamewalkTimer > 0 ||
+          p.flashScrollTimer > 0,
+      );
+    }
+
     const hpPct = (p.hp / p.maxHp) * 100;
     if (this.hpFill) {
       this.hpFill.style.width = `${hpPct.toFixed(1)}%`;
@@ -1097,12 +1165,11 @@ export class HudController {
     this.hpPanel?.classList.toggle('in-danger', p.inDangerZone && p.alive);
 
     if (snap.matchMode === 'economy') {
-      const aliveCount = snap.wizards.filter((w) => w.alive).length;
       if (this.hudRoundText) {
         this.hudRoundText.textContent = `第 ${snap.currentRound} / ${ECONOMY.TOTAL_ROUNDS} 回合`;
       }
       if (this.hudScoreText) {
-        this.hudScoreText.textContent = `存活 ${aliveCount}/4 · ${snap.standingText}`;
+        this.hudScoreText.textContent = snap.standingText;
       }
       if (this.hudGoldText) {
         this.hudGoldText.textContent = `💰 ${snap.playerEcon.gold}G`;
@@ -1155,7 +1222,7 @@ export class HudController {
       const ui = this.skillSlotUis[i];
       if (!ui.skillId) continue;
       const recastActive = ui.skillId === 'swap' && Boolean(snap.swapRecastReady) && p.alive;
-      const rem = p.slotCooldowns[i] ?? 0;
+      const rem = p.slotCooldowns[i];
       const onCd = rem > 0 && !recastActive;
       ui.slot.classList.toggle('on-cd', onCd);
       ui.slot.classList.toggle('ready', (!onCd || recastActive) && p.alive);

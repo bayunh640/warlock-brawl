@@ -307,7 +307,7 @@ function buildTorsoGrid(t: ArchetypeTheme): VoxelGrid {
   g.set(-1, 6, 3, t.emissiveAccent, true);
   g.set(0, 6, 3, t.emissiveAccent, true);
 
-  // Archetype-specific torso details, aprons, grimoires & dragon wings
+  // Archetype-specific torso details, aprons, grimoires & armor
   if (t.archetype === 'neon_cat') {
     g.box(-4, 3, 1, -4, 4, 2, 0x6d422c); // mini grimoire
     g.set(-4, 3, 2, t.trim);
@@ -367,7 +367,7 @@ function buildTorsoGrid(t: ArchetypeTheme): VoxelGrid {
     g.set(-4, 3, 2, 0xc89f5d); // brass inkwell / scroll clasp
   } else if (t.archetype === 'gpt_chan') {
     // Medieval Silver-Order Dragon Battlemage: fluted polished silver-steel shoulder pauldrons,
-    // medieval heraldic white/slate surcoat, studded knight-mage belt with armor tassets, & dragon wings!
+    // medieval heraldic white/slate surcoat, studded knight-mage belt with armor tassets.
     // Fluted silver-steel pauldrons & gorget across shoulders
     g.box(-5, 6, -2, -3, 7, 2, 0xc8cade);
     g.box(2, 6, -2, 4, 7, 2, 0xc8cade);
@@ -385,20 +385,6 @@ function buildTorsoGrid(t: ArchetypeTheme): VoxelGrid {
     g.box(-1, 0, 2, 0, 2, 2, 0xefeff6); // center white heraldic tabard
     // Hanging silver reliquary orb at hip
     g.set(-4, 3, 2, 0xa8e0ff, true);
-
-    // Sculpted Pair of Pearl-White / Pale-Lavender Dragon Wings on upper back!
-    for (const dir of [-1, 1]) {
-      const s = dir;
-      g.box(s < 0 ? -4 : 2, 5, -4, s < 0 ? -3 : 3, 6, -4, 0xd4cfe6);
-      g.box(s < 0 ? -6 : 4, 6, -5, s < 0 ? -4 : 5, 7, -5, 0xa7a0c4);
-      g.box(s < 0 ? -6 : 4, 4, -5, s < 0 ? -4 : 5, 5, -5, 0xeae7f6);
-      g.box(s < 0 ? -8 : 6, 7, -6, s < 0 ? -6 : 7, 8, -6, 0xa7a0c4);
-      g.box(s < 0 ? -8 : 6, 4, -6, s < 0 ? -6 : 7, 6, -6, 0xeae7f6);
-      g.set(s < 0 ? -9 : 8, 8, -7, 0xb2acc9);
-      g.box(s < 0 ? -9 : 8, 5, -7, s < 0 ? -9 : 8, 7, -7, 0xeae7f6);
-      g.set(s < 0 ? -7 : 6, 3, -6, 0xd4cfe6);
-      g.set(s < 0 ? -5 : 4, 3, -5, 0xd4cfe6);
-    }
   }
 
   return g;
@@ -524,19 +510,21 @@ function buildHeadGrid(t: ArchetypeTheme): VoxelGrid {
       g.box(1, 18, -8, 4, 18, -4, crownDark);
       g.box(2, 19, -9, 5, 19, -6, crownDark);
       g.set(5, 18, -7, tipGlowColor, true);
+      g.box(3, 19, -9, 3, 19, -6, bandColor);
     } else {
       g.box(-3, 16, -6, 1, 16, 0, crownDark);
       g.box(-4, 17, -7, 0, 17, -2, crownDark);
       g.box(-5, 18, -8, -2, 18, -4, crownDark);
       g.box(-6, 19, -9, -3, 19, -6, crownDark);
       g.set(-6, 18, -7, tipGlowColor, true);
+      g.box(-4, 19, -9, -4, 19, -6, bandColor);
     }
   };
 
   // ---- Archetype-Specific Grand Medieval Witch Hats & Signature Silhouette ----
   if (t.archetype === 'neon_cat') {
     // Grand starry midnight-indigo medieval witch hat with lilac ribbon band & twin cat ears poking cleanly out!
-    paintGrandWitchHat(0x282d5c, 0x171b3b, 0x9b72f2, 1, 0xf0abfc);
+    paintGrandWitchHat(0x493779, 0x2e2253, 0xb183ff, 1, 0xf0abfc);
     // Golden celestial trim stars along the grand wide brim
     for (const bx of [-8, -4, 0, 4, 7]) g.set(bx, 9, 7, t.trim);
     g.set(-10, 10, 0, t.trim);
@@ -582,7 +570,7 @@ function buildHeadGrid(t: ArchetypeTheme): VoxelGrid {
     g.set(3, 7, 5, 0xc084fc, true);
   } else if (t.archetype === 'deepseek_chan') {
     // Grand weathered deep-navy navigator medieval witch hat with braided rope band, brass buckle & gull feather!
-    paintGrandWitchHat(0x1f294a, 0x131a30, 0x8c6d46, 1, 0x7ce3ff);
+    paintGrandWitchHat(0x135073, 0x10304e, 0xb18a55, 1, 0x7ce3ff);
     // Brass nautical stitch accents along the wide sweeping brim
     for (const bx of [-7, -3, 1, 5]) g.set(bx, 9, 7, t.trim);
     g.set(-10, 10, 0, t.trim);
@@ -613,7 +601,7 @@ function buildHeadGrid(t: ArchetypeTheme): VoxelGrid {
     g.set(6, 7, 2, 0xc89f5d);
   } else if (t.archetype === 'claude_chan') {
     // Grand medieval espresso felted-wool Sun-Abbey archmage hat with sweeping warm terracotta underside lining!
-    paintGrandWitchHat(0x2a221e, 0x1a1411, 0x4e3120, -1, 0xf2b45a);
+    paintGrandWitchHat(0x713627, 0x49221d, 0xb57636, -1, 0xf2b45a);
     // Rich warm rust-terracotta woven brim underside visible cleanly beneath the wide sweeping brim!
     g.box(-8, 8, 5, 7, 8, 6, 0xc75a2d);
     g.box(-9, 8, -5, -8, 8, 5, 0xc75a2d);
@@ -990,6 +978,7 @@ interface VoxelRigRefs {
   crystalGlow: THREE.Mesh;
   crystalBaseY: number;
   isGrimoire: boolean;
+  wings: THREE.Group[];
   tailSegs: THREE.Group[];
   castSlashMesh: THREE.Mesh;
   castSlashMat: THREE.MeshBasicMaterial;
@@ -1032,6 +1021,20 @@ class VoxelWizardAnimRig implements IWizardAnimRig {
     const hop = Math.abs(Math.sin(input.walkPhase)) * moveFactor;
     const stride = Math.sin(input.walkPhase) * moveFactor;
     const breath = Math.sin(t * 2.8) * 0.018 * (1 - moveFactor * 0.6);
+
+    // Shoulder hinges fold into the back on impact and open on the cast downbeat.
+    if (r.wings.length) {
+      const victory = input.victoryTime;
+      const spread = victory === undefined
+        ? Math.max(input.castPulse, input.chargeProgress * 0.7)
+        : Math.min(1, victory / 0.42);
+      const fold = input.alive ? input.hitPulse * 0.32 + moveFactor * 0.12 : input.deathProgress * 0.64;
+      const flutter = Math.sin(t * 3.2 + stride) * 0.065;
+      const sweep = 0.53 - spread * 0.32 + fold + flutter;
+      const lift = -0.06 + spread * 0.31 - fold * 0.62 + flutter;
+      r.wings[0].rotation.set(0.1, sweep, lift, 'YXZ');
+      r.wings[1].rotation.set(0.1, -sweep, -lift, 'YXZ');
+    }
 
     if (!input.alive) {
       // Comedic chibi flop + dizzy KO face!
@@ -1476,6 +1479,31 @@ export function buildVoxelWizardModel(
     emissiveMat,
   );
 
+  // Ivory leading edge, lavender webbing and three scalloped crystal tips.
+  const wings: THREE.Group[] = [];
+  if (theme.archetype === 'gpt_chan') {
+    const membrane = new VoxelGrid().paintXY(0, 0, 5, [
+      '........*..',
+      '......WWWW.',
+      '....WWVBBW.',
+      '...WWBVBBVW',
+      '.WWBBVBALVW',
+      'WBBLVBAAL.V',
+      '.VLLBA.V..V',
+      '..V.V..V...',
+      '....V......',
+    ], { W: 0xfffaff, B: 0xb8b8ed, L: 0x9991d3, V: 0x6a5da0, A: 0xd7e7ff, '*': 0x85dfff });
+    const right = new THREE.Group();
+    const wingTris = addCompiledPart(right, membrane, VOXEL_SIZE, [0, 0, 0.5], solidMat, emissiveMat);
+    const left = right.clone();
+    right.position.set(2 * VOXEL_SIZE, 4.5 * VOXEL_SIZE, -3.6 * VOXEL_SIZE);
+    left.position.set(-right.position.x, right.position.y, right.position.z);
+    left.scale.x = -1;
+    torso.add(right, left);
+    wings.push(right, left);
+    totalTris += wingTris * 2;
+  }
+
   // 3. Articulated 3-Segment Tail (Cat / Whale / Dragon only — pure human Claude 娘 has NO tail!)
   const tailMode: TailAnimMode =
     theme.archetype === 'neon_cat'
@@ -1637,6 +1665,7 @@ export function buildVoxelWizardModel(
     crystalGlow: builtStaff.crystalGlow,
     crystalBaseY: builtStaff.crystalBaseY,
     isGrimoire: builtStaff.isGrimoire,
+    wings,
     tailSegs,
     castSlashMesh,
     castSlashMat,

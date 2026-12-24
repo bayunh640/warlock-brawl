@@ -7,7 +7,8 @@ import {
 } from '../config/economy.ts';
 import type { PhysicsBody } from '../core/Physics.ts';
 import type { SimWizardState } from '../core/MatchSimulation.ts';
-import type { CastAnimStyle, WizardColorPalette } from './models/WizardModelBuilder.ts';
+import { disposeObject } from '../render/disposeObject.ts';
+import type { CastAnimStyle, WizardAnimInput, WizardColorPalette } from './models/WizardModelBuilder.ts';
 import {
   buildVoxelWizardModel,
   resolveVoxelArchetype,
@@ -34,6 +35,7 @@ export type WizardModelStyle = 'voxel' | 'glb' | 'legacy';
 const CAST_SWEEP_DURATION = 0.44;
 const CAST_OVERHEAD_DURATION = 0.7;
 const HIT_FLASH_DURATION = 0.22;
+const DEAD_GRAY = new THREE.Color(0x334155);
 
 /** Normalized dimensions & facing alignment for imported external GLB character models. */
 const GLB_TARGET_HEIGHT = 2.15;
@@ -185,7 +187,7 @@ function loadGltfTemplate(url: string): Promise<LoadedGltfTemplate | null> {
       const response = await fetch(url, { signal: controller.signal });
       const contentType = response.headers.get('content-type') ?? '';
       if (!response.ok || contentType.includes('text/html')) {
-        return null;
+        throw new Error(`Invalid model response: ${response.status} ${contentType}`);
       }
       const buffer = await response.arrayBuffer();
       const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
@@ -227,6 +229,7 @@ function loadGltfTemplate(url: string): Promise<LoadedGltfTemplate | null> {
   })();
 
   gltfTemplateCache.set(url, task);
+  void task.then((model) => { if (!model) gltfTemplateCache.delete(url); });
   return task;
 }
 
@@ -362,6 +365,11 @@ export class Wizard implements PhysicsBody {
   private deathFallProgress = 0;
   private victoryActive = false;
   private victoryElapsed = 0;
+  private readonly animInput: WizardAnimInput = {
+    dt: 0, time: 0, alive: true, moveSpeed: 0, moveLocalX: 0, moveLocalZ: 0, walkPhase: 0,
+    castProgress: 0, castStyle: 'sweep', castPulse: 0, chargeProgress: 0, hitPulse: 0,
+    knockLocalX: 0, knockLocalZ: 0, deathProgress: 0,
+  };
 
   constructor(options: WizardOptions) {
     this.id = options.id;
@@ -672,6 +680,31 @@ export class Wizard implements PhysicsBody {
     return this.activeModelStyle;
   }
 
+  public dispose(): void {
+    ++this.modelLoadVersion;
+    this.releaseModel();
+    disposeObject(this.root);
+    this.root.removeFromParent();
+  }
+
+  private releaseModel(): void {
+    if (this.gltfMixer) {
+      this.gltfMixer.stopAllAction();
+      this.gltfMixer.uncacheRoot(this.gltfMixer.getRoot());
+    }
+    disposeObject(this.bodyContainer, this.gltfLoaded);
+    this.bodyContainer.clear();
+    this.flashMaterials.length = 0;
+    this.baseMaterialColors.length = 0;
+    this.gltfHairUniforms = [];
+    this.gltfBoneRig = null;
+    this.gltfMixer = null;
+    this.gltfLoaded = false;
+    this.staffGroup = null;
+    this.staffCrystalMat = null;
+    this.modelRig = null;
+  }
+
   /**
    * Switches character visual representation live ('voxel' chibi, 'glb' Meshy model, or 'legacy' procedural).
    */
@@ -683,17 +716,7 @@ export class Wizard implements PhysicsBody {
     this.activeModelStyle = style;
     const version = ++this.modelLoadVersion;
 
-    this.bodyContainer.clear();
-    this.flashMaterials.length = 0;
-    this.baseMaterialColors.length = 0;
-    this.gltfHairUniforms = [];
-    this.gltfBoneRig = null;
-    this.gltfMixer = null;
-    this.gltfLoaded = false;
-    this.staffGroup = null;
-    this.staffCrystalMat = null;
-    this.modelRig = null;
-
+    this.releaseModel();
     if (style === 'legacy') {
       void this.loadLegacyProceduralModel(this.palette, version, notifySync);
       return;
@@ -713,6 +736,10 @@ export class Wizard implements PhysicsBody {
 
   public setChargeProgress(progress: number): void {
     this.chargeProgress = THREE.MathUtils.clamp(progress, 0, 1);
+  }
+
+  public hideOverheadForFinisher(): void {
+    if (this.overheadSprite) this.overheadSprite.visible = false;
   }
 
   public setVictoryPose(active: boolean): void {
@@ -855,9 +882,8 @@ export class Wizard implements PhysicsBody {
       this.bodyContainer.position.y = eased * 0.25;
       this.bodyContainer.scale.set(1, 1, 1);
 
-      const deadGray = new THREE.Color(0x334155);
       for (let i = 0; i < this.flashMaterials.length; i++) {
-        this.flashMaterials[i].color.copy(this.baseMaterialColors[i]).lerp(deadGray, eased * 0.78);
+        this.flashMaterials[i].color.copy(this.baseMaterialColors[i]).lerp(DEAD_GRAY, eased * 0.78);
         this.flashMaterials[i].emissive.setHex(0x000000);
         this.flashMaterials[i].emissiveIntensity = 0;
       }
@@ -1311,9 +1337,6 @@ export class Wizard implements PhysicsBody {
     const { buildWizardModel } = await import('./models/WizardModelBuilder.ts');
     if (version !== this.modelLoadVersion) return;
     const model = buildWizardModel(palette, this.role);
-    this.bodyContainer.clear();
-    this.flashMaterials.length = 0;
-    this.baseMaterialColors.length = 0;
     this.bodyContainer.add(model.group);
     for (let i = 0; i < model.flashMaterials.length; i++) {
       this.flashMaterials.push(model.flashMaterials[i]);
@@ -1424,24 +1447,24 @@ export class Wizard implements PhysicsBody {
       knockLocalX = (this.knockbackVelocity.x * cos - this.knockbackVelocity.z * sin) * scale;
       knockLocalZ = (this.knockbackVelocity.x * sin + this.knockbackVelocity.z * cos) * scale;
     }
-    this.modelRig.update({
-      dt,
-      time: performance.now() * 0.001,
-      alive: this.alive,
-      moveSpeed,
-      moveLocalX,
-      moveLocalZ,
-      walkPhase: this.walkPhase,
-      castProgress,
-      castStyle: this.castAnimStyle,
-      castPulse,
-      chargeProgress: this.chargeProgress,
-      hitPulse,
-      knockLocalX,
-      knockLocalZ,
-      deathProgress,
-      victoryTime: this.victoryActive ? this.victoryElapsed : undefined,
-    });
+    const input = this.animInput;
+    input.dt = dt;
+    input.time = performance.now() * 0.001;
+    input.alive = this.alive;
+    input.moveSpeed = moveSpeed;
+    input.moveLocalX = moveLocalX;
+    input.moveLocalZ = moveLocalZ;
+    input.walkPhase = this.walkPhase;
+    input.castProgress = castProgress;
+    input.castStyle = this.castAnimStyle;
+    input.castPulse = castPulse;
+    input.chargeProgress = this.chargeProgress;
+    input.hitPulse = hitPulse;
+    input.knockLocalX = knockLocalX;
+    input.knockLocalZ = knockLocalZ;
+    input.deathProgress = deathProgress;
+    input.victoryTime = this.victoryActive ? this.victoryElapsed : undefined;
+    this.modelRig.update(input);
   }
 
   private buildOverheadStatusBar(): void {
@@ -1463,7 +1486,7 @@ export class Wizard implements PhysicsBody {
     });
     const sprite = new THREE.Sprite(spriteMat);
     sprite.position.set(0, 3.28, 0);
-    sprite.scale.set(2.55, 0.88, 1);
+    sprite.scale.set(3.05, 1.05, 1);
     sprite.visible = !this.victoryActive;
     this.overheadSprite = sprite;
     this.root.add(sprite);
@@ -1498,13 +1521,13 @@ export class Wizard implements PhysicsBody {
 
     // Label + numeric HP
     ctx.fillStyle = this.alive ? '#f8fafc' : '#94a3b8';
-    ctx.font = 'bold 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.font = 'bold 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const titleText = this.alive
       ? `${this.displayLabel} · ${displayHp}`
       : `${this.displayLabel} · 已阵亡`;
-    ctx.fillText(titleText, 128, 30);
+    ctx.fillText(titleText, 128, 29, 218);
 
     // HP bar background
     const barX = 24;
@@ -1780,7 +1803,7 @@ export class Wizard implements PhysicsBody {
         nextBaseColors.push(cloned.color.clone());
         return cloned;
       }
-      return mat;
+      return mat.clone();
     };
 
     model.traverse((child) => {
@@ -1799,8 +1822,7 @@ export class Wizard implements PhysicsBody {
       }
     });
 
-    this.flashMaterials.length = 0;
-    this.baseMaterialColors.length = 0;
+    this.releaseModel();
     for (let i = 0; i < nextFlashMats.length; i++) {
       this.flashMaterials.push(nextFlashMats[i]);
       this.baseMaterialColors.push(nextBaseColors[i]);
@@ -1808,12 +1830,7 @@ export class Wizard implements PhysicsBody {
     this.gltfHairUniforms = nextHairUniforms;
     this.prevFacingAngle = this.facingAngle;
 
-    this.bodyContainer.clear();
-    this.staffGroup = null;
-    this.staffCrystalMat = null;
-    this.modelRig = null;
     this.gltfBoneRig = this.captureGltfBoneRig(model);
-    this.gltfMixer = null;
     this.gltfLoaded = true;
     this.modelTriangles = template.triangleCount;
     this.bodyContainer.add(model);

@@ -1,11 +1,5 @@
 import * as THREE from 'three';
-
-export interface QuicksandSpec {
-  id: string;
-  x: number;
-  z: number;
-  radius: number;
-}
+import type { QuicksandSpec } from '../maps/MapLayouts.ts';
 
 const QUICKSAND_VERTEX = `
   varying vec2 vLocalPos;

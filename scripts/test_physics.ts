@@ -1,3 +1,4 @@
+import { createRng } from '../src/core/GameRandom.ts';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { BotController, pickRandomBotLoadout } from '../src/ai/BotController.ts';
@@ -51,7 +52,7 @@ import { Fireball } from '../src/entities/Fireball.ts';
 import { MeteorStrike } from '../src/entities/MeteorStrike.ts';
 import { SkeletonMage } from '../src/entities/SkeletonMage.ts';
 import { SoulHealOrb } from '../src/entities/SoulHealOrb.ts';
-import { generateMap4DesertLayout, generateMap5ArcaneLayout } from '../src/maps/MapManager.ts';
+import { generateMap4DesertLayout, generateMap5ArcaneLayout } from '../src/maps/MapLayouts.ts';
 
 function createBody(x: number, z: number): PhysicsBody {
   return {
@@ -74,7 +75,8 @@ function createBody(x: number, z: number): PhysicsBody {
   };
 }
 
-console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verification ===');
+const rng = createRng(20261224);
+console.log('=== Warlock Brawl: Combat and Economy Verification ===');
 
 // 1. 5-School Skill Tree structure & max-1-per-school invariant
 {
@@ -87,7 +89,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(isValidSchoolLoadout(['death_coil', 'raise_skeleton', 'blink', 'arcane_collapse']), false);
 
   for (let i = 0; i < 50; i++) {
-    const botLoadout = pickRandomBotLoadout();
+    const botLoadout = pickRandomBotLoadout(rng);
     assert.equal(botLoadout[0], 'fireball');
     assert.equal(isValidSchoolLoadout(botLoadout.slice(1)), true, 'Bot must obey max-1-per-school rule');
   }
@@ -109,7 +111,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   console.log(`[PASS] 2. Giant Fireball speed 8.5 cells/s (${giant.speed.toFixed(1)} u/s), 12s CD`);
 }
 
-// 3. Ice Bolt (4.0s CD, 10 格/s, 10 DMG + stackable 10% 3s chill slow)
+// 3. Ice Bolt (4.25s CD, 10 格/s, base fireball DMG + stackable 10% 3s chill slow)
 {
   assert.equal(COMBAT.ICE_BOLT_COOLDOWN, 4.25);
   const ice = new Fireball({
@@ -132,7 +134,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.ok(Math.abs(getEffectiveMoveSpeed(b, PHYSICS.MOVE_SPEED) - 6.4) < 1e-6);
   b.chillStacks = 3;
   assert.ok(Math.abs(getEffectiveMoveSpeed(b, PHYSICS.MOVE_SPEED) - 5.6) < 1e-6);
-  console.log('[PASS] 3. Ice Bolt: 5s CD, 10 DMG / 20 u/s + stackable 10% chill (7.20 -> 6.40 -> 5.60 u/s)');
+  console.log(`[PASS] 3. Ice Bolt (${COMBAT.ICE_BOLT_COOLDOWN}s CD), fireball base damage and stacking chill`);
 }
 
 // 4. Ice Armor (6.5s duration, -30% spell damage, -50% knockback, 12.5s CD, chills attackers -10%)
@@ -146,7 +148,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   armored.iceArmorTimer = 6.5;
   applyKnockback(armored, 1, 0, PHYSICS.KNOCKBACK_FORCE);
   assert.ok(Math.abs(armored.knockbackVelocity.x - PHYSICS.KNOCKBACK_FORCE * 0.5) < 1e-6);
-  console.log('[PASS] 4. Ice Armor: 6.5s / 13s CD, -30% spell DMG (0.7x) & -50% knockback (11.0 vs 22.0)');
+  console.log(`[PASS] 4. Ice Armor (${COMBAT.ICE_ARMOR_DURATION}s duration, ${COMBAT.ICE_ARMOR_COOLDOWN}s CD), damage & knockback multipliers`);
 }
 
 // 5. Blizzard (5 cells range = 10u, 0.6s delay -> 4s active, R=2.5 cells = 5.0u, 5 HP/s, escalating -10%/0.15s slow up to 60%, 12s CD)
@@ -182,7 +184,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
 
   for (let i = 0; i < 245; i++) bz.step(PHYSICS.FIXED_DT);
   assert.equal(bz.alive, false);
-  console.log('[PASS] 5. Blizzard: R=2.5 cells (5.0u), 0.6s delay -> 4s active, 5 HP/s, 13s CD');
+  console.log(`[PASS] 5. Blizzard (${COMBAT.BLIZZARD_COOLDOWN}s CD), range, damage and escalating slow`);
 }
 
 // 6. Raise Skeleton (Mage 8 HP + Warrior 16 HP within 1.5 cells, 10s duration, 14.5s CD)
@@ -207,7 +209,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
 
   let rngStep = 0;
   const deterministicRng = () => {
-    // Alternates spread & triggers 10% ice_bolt on the 2nd shot
+    // Alternates spread & triggers ice_bolt on the 2nd shot
     const vals = [0.5, 0.5, 0.8, 0.05, 0.2, 0.5];
     return vals[rngStep++ % vals.length];
   };
@@ -220,12 +222,12 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
       const angle = Math.atan2(shot.direction.x, shot.direction.z);
       let diff = Math.abs(angle - targetAngle);
       if (diff > Math.PI) diff = Math.PI * 2 - diff;
-      assert.ok(diff <= maxSpreadRad, `Mage shot angle diff ${diff} exceeded ±20°`);
+      assert.ok(diff <= maxSpreadRad, `Mage shot angle diff ${diff} exceeded ±15°`);
     }
   }
   assert.equal(mage.alive, false, 'Skeleton Mage should expire after 10s');
   assert.equal(shotsFired, 3, `Expected 3 shots in 10s (every 3s), got ${shotsFired}`);
-  assert.equal(iceShots, 1, '10% ice_bolt branch must fire ice_bolt when rng < 0.1');
+  assert.equal(iceShots, 1, 'One sampled attack falls below the Ice Bolt probability');
 
   // Skeleton Warrior: 16 HP & 1-cell projectile attraction
   const warrior = new SkeletonMage('sk-w', 'player', false, 0, 0, 0, 'warrior');
@@ -248,10 +250,10 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   incoming.attractToward(warrior2.position.x, warrior2.position.z, PHYSICS.FIXED_DT);
   assert.ok(incoming.direction.z < -0.1, 'Warrior attraction must curve projectile toward z=0');
 
-  console.log('[PASS] 6. Raise Skeleton: 1 HP Mage (3s ±20° Fire/10% Ice) + 15 HP Warrior (1-cell magnet), both 10s');
+  console.log(`[PASS] 6. Skeletons (${COMBAT.SKELETON_MAGE_HP} HP mage / ${COMBAT.SKELETON_WARRIOR_HP} HP warrior), spread, attraction and lifetime`);
 }
 
-// 7. Crypt Swarm (5 cells/s = 10 u/s, 4 cells = 8u, 35° cone, 11 DMG, 0 KB, 11s CD) + 格/s speed labels check
+// 7. Crypt Swarm (5 cells/s = 10 u/s, 4 cells = 8u, 35° cone, 10 DMG, 0 KB, 11s CD) + 格/s speed labels check
 {
   assert.equal(COMBAT.CRYPT_SWARM_COOLDOWN, 11.0);
   assert.ok(Math.abs(COMBAT.CRYPT_SWARM_SPEED - 10.0) < 1e-6);
@@ -281,7 +283,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
     assert.ok(!def.summary.includes('火球速') && !def.summary.includes('火球同速'), `Skill ${def.id} still references 火球速`);
   }
 
-  // Arcane Collapse (replaces Black Hole): 0.7s pull -> 0.5s charge -> detonation at 1.2s (2.5 cells, 12 DMG, 17 KB, 10s CD)
+  // Arcane Collapse (replaces Black Hole): 0.7s pull -> 0.5s charge -> detonation at 1.2s (2.5 cells, 9.6 DMG, 28.5 KB, 10s CD)
   const ac = new ArcaneCollapseField('ac1', 'player', 0, 0);
   assert.equal(COMBAT.ARCANE_COLLAPSE_COOLDOWN, 10.0);
   assert.equal(COMBAT.ARCANE_COLLAPSE_PULL_SEC, 0.7);
@@ -309,15 +311,15 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(swarmVictim.isKnockedBack, false);
   assert.equal(swarmVictim.slowTimer, 0, 'Crypt Swarm knockback must NOT trigger post-knockback slow');
 
-  console.log('[PASS] 7. Arcane Collapse (0.7s pull + 0.6s charge -> 2.25c 11 DMG / 17 KB) + Crypt Swarm no-slow verified');
+  console.log(`[PASS] 7. Arcane Collapse pull, charge and detonation (${COMBAT.ARCANE_COLLAPSE_DAMAGE} damage / ${COMBAT.ARCANE_COLLAPSE_KNOCKBACK} knockback) and Crypt Swarm`);
 }
 
-// 8. Phase 8: Crypt Swarm 30% Fireball knockback + Bot strict 5-skill guard + Map 4 & Map 5
+// 8. Crypt Swarm zero knockback + Bot strict 5-skill guard + Map 4 & Map 5
 {
   assert.equal(COMBAT.CRYPT_SWARM_KNOCKBACK, 0);
 
   const bot = new BotController();
-  bot.resetWithRandomLoadout();
+  bot.resetWithRandomLoadout(rng);
   assert.equal(bot.skills.length, 5);
   assert.equal(bot.skills[0], 'fireball');
   assert.equal(bot.hasSkill('fireball'), true);
@@ -336,7 +338,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.ok(Math.abs(qsBody.knockbackVelocity.x - PHYSICS.KNOCKBACK_FORCE * 0.65) < 1e-6);
 
   for (let i = 0; i < 30; i++) {
-    const m4 = generateMap4DesertLayout();
+    const m4 = generateMap4DesertLayout(undefined, rng);
     assert.equal(m4.quicksands.length, MAP4_DESERT.QUICKSAND_COUNT);
     assert.equal(m4.obelisks.length, MAP4_DESERT.OBELISK_COUNT);
     for (const q of m4.quicksands) {
@@ -360,7 +362,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.ok(toA && toA.toX === -8 && toA.toZ === 0);
 
   for (let i = 0; i < 30; i++) {
-    const m5 = generateMap5ArcaneLayout();
+    const m5 = generateMap5ArcaneLayout(undefined, rng);
     assert.equal(m5.portalPairs.length, MAP5_ARCANE.PORTAL_PAIR_COUNT);
     assert.equal(m5.crystals.length, MAP5_ARCANE.CRYSTAL_COUNT);
     for (const p of m5.portalPairs) {
@@ -369,7 +371,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
     }
   }
 
-  console.log('[PASS] 8. Phase 8 verified: Crypt Swarm 30% KB (6.6), Bot strict 5-skill guard, Map 4 Quicksand & Map 5 Portals');
+  console.log(`[PASS] 8. Crypt Swarm (${COMBAT.CRYPT_SWARM_KNOCKBACK} knockback), Bot skill guard, quicksand & portals`);
 }
 
 // 9. Phase 9/v4: Homing, Death Coil, Meteor, Giant Fireball, Shield KB immunity, Black Hole terrain erosion
@@ -550,6 +552,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(buySkill(swapEcon, 'swap').ok, true);
   assert.equal(upgradeSkill(swapEcon, 'swap').ok, true);
   const recastSim = new MatchSimulation({
+    rng,
     participants: [
       {
         id: 'p',
@@ -608,7 +611,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(COMBAT.DEATH_COIL_DAMAGE, 6);
   assert.equal(COMBAT.DEATH_COIL_HEAL, 6);
 
-  console.log('[PASS] 9. v7 Balance patch, Blink Haste, & SoulHealOrb verified!');
+  console.log(`[PASS] 9. Projectile balance, Blink Haste, Swap recast and SoulHealOrb`);
 }
 
 // 10. 6-Round Economy, Shop Rules, Item Physics, & Bot Shop AI
@@ -708,7 +711,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   assert.equal(PASSIVE_ITEM_CATALOG.vital_core.cost, 12);
   assert.equal(PASSIVE_ITEM_CATALOG.mirror_emblem.cost, 14);
   for (let r = 1; r <= ECONOMY.TOTAL_ROUNDS; r++) {
-    runBotShopAI(botEcon, 'high', r);
+    runBotShopAI(botEcon, 'high', r, rng);
     assert.ok(botEcon.gold >= 0, 'Bot gold must never go negative');
     assert.ok(botEcon.items.length <= ECONOMY.MAX_PASSIVE_ITEMS);
     if (r < ECONOMY.PASSIVE_ITEM_UNLOCK_ROUND) {
@@ -745,6 +748,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   eFrenzy.gold = 50;
   buyConsumable(eFrenzy, 'frenzy_scroll', 4);
   const simFrenzy = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -6, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eFrenzy },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 6, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -761,6 +765,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   eFlame.gold = 50;
   buyConsumable(eFlame, 'flamewalk_scroll', 4);
   const simFlame = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: 14, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eFlame },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: -4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -791,6 +796,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   eFlash.gold = 50;
   buyConsumable(eFlash, 'flash_scroll', 4);
   const simFlash = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -3, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eFlash },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 2, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -822,6 +828,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   eMirror.gold = 50;
   buyConsumable(eMirror, 'mirror_scroll', 4);
   const simMirror = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -5, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eMirror },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 5, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -849,6 +856,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   eMirrorHit.gold = 50;
   buyConsumable(eMirrorHit, 'mirror_scroll', 4);
   const simMirrorHit = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eMirrorHit },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -875,6 +883,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   eSiphon.gold = 50;
   buyPassiveItem(eSiphon, 'siphon_amulet', 3);
   const simSiphon = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -2, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: eSiphon },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 2, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -895,6 +904,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
 
   // 11f. Pre-shrink 3-second warning event & radius prediction
   const simWarn = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: -4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
       { id: 'p2', displayLabel: 'P2', isPlayer: true, isEnemy: true, spawnX: 4, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
@@ -913,6 +923,7 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
 
   // 11g. Multiplayer-ready settlement (wait for final kill) + immediate shrink freeze & lava immunity on round end
   const simEnd = new MatchSimulation({
+    rng,
     participants: [
       { id: 'p1', displayLabel: 'P1', isPlayer: true, isEnemy: false, spawnX: 16, spawnZ: 0, slots: ['fireball', null, null, null, null], economy: null },
       { id: 'b1', displayLabel: 'B1', isPlayer: false, isEnemy: true, spawnX: 16, spawnZ: 1, slots: ['fireball', null, null, null, null], economy: null },
@@ -949,4 +960,4 @@ console.log('=== Warlock Brawl Phase 7 (5-School Tree & 5 New Spells) Verificati
   console.log('[PASS] 11. Active Scrolls (R4 unlock), Siphon 4s CD, 3s Shrink Warning, & Victory Freeze verified!');
 }
 
-console.log('ALL PHASE 9 INVARIANTS VERIFIED.');
+console.log('All 11 combat and economy groups passed.');

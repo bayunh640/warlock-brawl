@@ -27,7 +27,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
     'position:fixed;inset:0;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;';
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -111,7 +111,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
         role: 'player',
         archetype: 'neon_cat',
         x: -2.45,
-        z: 1.15,
+        z: 2.6,
         facing: 0.32,
         label: HERO_CATALOG.neon_cat.name,
         palette: HERO_CATALOG.neon_cat.palette,
@@ -121,7 +121,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
         role: 'bot',
         archetype: 'deepseek_chan',
         x: 2.45,
-        z: 1.15,
+        z: 2.6,
         facing: -0.32,
         label: HERO_CATALOG.deepseek_chan.name,
         palette: HERO_CATALOG.deepseek_chan.palette,
@@ -131,8 +131,8 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
         id: 'preview-claude',
         role: 'bot',
         archetype: 'claude_chan',
-        x: -0.95,
-        z: -1.75,
+        x: -1.65,
+        z: -2.95,
         facing: 0.15,
         label: HERO_CATALOG.claude_chan.name,
         palette: HERO_CATALOG.claude_chan.palette,
@@ -142,8 +142,8 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
         id: 'preview-gpt',
         role: 'bot',
         archetype: 'gpt_chan',
-        x: 1.05,
-        z: -1.75,
+        x: 1.65,
+        z: -2.95,
         facing: -0.15,
         label: HERO_CATALOG.gpt_chan.name,
         palette: HERO_CATALOG.gpt_chan.palette,
@@ -249,10 +249,11 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
     (Object.keys(styleBtns) as WizardModelStyle[]).forEach((k) => {
       styleBtns[k].style.cssText = btnStyle(k === next);
     });
-    studioScene.remove(studioWizard.root);
-    for (const w of arenaSquad) arenaScene.remove(w.root);
+    studioWizard.dispose();
+    for (const w of arenaSquad) w.dispose();
     studioWizard = createStudioWizard(currentCast);
     arenaSquad = createArenaSquad();
+    targets.splice(0, targets.length, studioWizard, ...arenaSquad);
     studioScene.add(studioWizard.root);
     for (const w of arenaSquad) arenaScene.add(w.root);
     applyMode(mode);
@@ -287,8 +288,9 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
 
   const setCast = (k: CastKey): void => {
     currentCast = k;
-    studioScene.remove(studioWizard.root);
+    studioWizard.dispose();
     studioWizard = createStudioWizard(k);
+    targets[0] = studioWizard;
     studioScene.add(studioWizard.root);
     applyMode(mode);
     (Object.keys(castBtns) as CastKey[]).forEach((key) => {
@@ -318,11 +320,11 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
   controls.appendChild(sep);
 
   const modeBtns = new Map<string, HTMLButtonElement>();
-  const allTargets = (): Wizard[] => [studioWizard, ...arenaSquad];
+  const targets = [studioWizard, ...arenaSquad];
 
   function applyMode(next: ActionMode): void {
     mode = next;
-    for (const w of allTargets()) {
+    for (const w of targets) {
       w.resetToSpawn();
       if (w === studioWizard) {
         for (const child of w.root.children) {
@@ -377,7 +379,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
     const b = document.createElement('button');
     b.textContent = label;
     b.style.cssText = btnStyle(false);
-    b.onclick = () => allTargets().forEach(fn);
+    b.onclick = () => targets.forEach(fn);
     controls.appendChild(b);
   };
   addPulseBtn('挥杖施法 (左→右)', (w) => w.triggerCastFeedback('sweep'));
@@ -406,7 +408,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
   // Panel Labels
   const labelsWrap = document.createElement('div');
   labelsWrap.style.cssText =
-    'position:fixed;top:56px;left:0;right:0;bottom:0;pointer-events:none;display:grid;grid-template-columns:1fr 1fr 1fr 1.25fr;';
+    'position:fixed;top:56px;left:0;right:0;bottom:0;pointer-events:none;display:grid;grid-template-columns:1fr 1fr 1fr 1.55fr;';
   container.appendChild(labelsWrap);
   for (const text of ['正面 (+Z)', '左侧 (+X Profile)', '背面 (-Z)', '实战 45.7° 俯视角 (4人混战辨识度)']) {
     const cell = document.createElement('div');
@@ -449,8 +451,15 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
   camBack.lookAt(0, lookY, 0);
 
   // Authentic 45.7-deg angle (ratio 21.5 : 21.0), framed comfortably around all 4 wizards
-  camArena.position.set(0, 12.2, 11.9);
+  camArena.position.set(0, 0.75 + 12.05 * VISUALS.CAMERA_OFFSET_Y / VISUALS.CAMERA_OFFSET_Z, 11.9);
   camArena.lookAt(0, 0.75, -0.15);
+
+  const columns = [
+    { cam: camFront, scene: studioScene, baseFov: 28, minAspect: 0.63 },
+    { cam: camSide, scene: studioScene, baseFov: 28, minAspect: 0.63 },
+    { cam: camBack, scene: studioScene, baseFov: 28, minAspect: 0.63 },
+    { cam: camArena, scene: arenaScene, baseFov: 46, minAspect: 0.82 },
+  ];
 
   let last = performance.now();
   const tick = (now: number): void => {
@@ -462,7 +471,7 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
       studioWizard.facingAngle += dt * 0.9;
     }
 
-    for (const w of allTargets()) {
+    for (const w of targets) {
       w.stepStatusTimers(dt);
       w.syncVisuals(1, dt);
       // Keep studio wizard ground indicators hidden even after reset/sync
@@ -477,48 +486,33 @@ export function mountTurnaroundPreview(container: HTMLElement): void {
       }
     }
 
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    const topBarPx = Math.ceil(header.getBoundingClientRect().height) || 56;
-    labelsWrap.style.top = `${topBarPx}px`;
-    const viewH = Math.max(1, H - topBarPx);
-    const totalUnits = 4.55;
-    const uW = W / totalUnits;
-    const cols: Array<{
-      x: number;
-      w: number;
-      scene: THREE.Scene;
-      cam: THREE.PerspectiveCamera;
-      baseFov: number;
-      minAspect: number;
-    }> = [
-      { x: 0, w: uW, scene: studioScene, cam: camFront, baseFov: 28, minAspect: 0.56 },
-      { x: uW, w: uW, scene: studioScene, cam: camSide, baseFov: 28, minAspect: 0.56 },
-      { x: uW * 2, w: uW, scene: studioScene, cam: camBack, baseFov: 28, minAspect: 0.56 },
-      { x: uW * 3, w: W - uW * 3, scene: arenaScene, cam: camArena, baseFov: 46, minAspect: 0.82 },
-    ];
-
-    for (const col of cols) {
-      const vx = Math.floor(col.x);
-      const vw = Math.max(1, Math.floor(col.w));
+    for (let i = 0; i < columns.length; i++) {
+      const { cam, scene } = columns[i];
+      const vx = Math.round(i * columnWidth);
+      const vw = (i === 3 ? window.innerWidth : Math.round((i + 1) * columnWidth)) - vx;
       renderer.setViewport(vx, 0, vw, viewH);
       renderer.setScissor(vx, 0, vw, viewH);
-      const aspect = vw / viewH;
-      col.cam.aspect = aspect;
-      // Widen vertical FOV automatically on narrow columns so horizontal bounds never clip
-      if (aspect < col.minAspect) {
-        const halfRad = THREE.MathUtils.degToRad(col.baseFov * 0.5);
-        col.cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan((Math.tan(halfRad) * col.minAspect) / aspect));
-      } else {
-        col.cam.fov = col.baseFov;
-      }
-      col.cam.updateProjectionMatrix();
-      renderer.render(col.scene, col.cam);
+      renderer.render(scene, cam);
     }
   };
-  requestAnimationFrame(tick);
-
-  window.addEventListener('resize', () => {
+  let viewH: number;
+  let columnWidth: number;
+  const resize = (): void => {
+    const top = header.offsetHeight;
+    labelsWrap.style.top = `${top}px`;
+    viewH = Math.max(1, window.innerHeight - top);
+    columnWidth = window.innerWidth / 4.55;
     renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+    for (let i = 0; i < columns.length; i++) {
+      const { cam, baseFov, minAspect } = columns[i];
+      cam.aspect = columnWidth * (i === 3 ? 1.55 : 1) / viewH;
+      const halfRad = THREE.MathUtils.degToRad(baseFov / 2);
+      cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfRad) * Math.max(1, minAspect / cam.aspect)));
+      cam.updateProjectionMatrix();
+    }
+  };
+  resize();
+  new ResizeObserver(resize).observe(header);
+  window.addEventListener('resize', resize);
+  requestAnimationFrame(tick);
 }

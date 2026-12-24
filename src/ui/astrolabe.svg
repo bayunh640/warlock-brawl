@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-400 -400 800 800" fill="none" stroke="#efc981">
+  <defs>
+    <path id="ray" d="M0-361v15m0 20v13M-5-336l5-6 5 6-5 6Z"/>
+    <g id="quarter">
+      <use href="#ray"/><use href="#ray" transform="rotate(15)"/><use href="#ray" transform="rotate(30)"/>
+      <use href="#ray" transform="rotate(45)"/><use href="#ray" transform="rotate(60)"/><use href="#ray" transform="rotate(75)"/>
+    </g>
+    <path id="star" fill="#ffe5ac" stroke="none" d="M0-16 3-3 12 0 3 3 0 16-3 3-12 0-3-3Z"/>
+  </defs>
+  <g opacity=".38">
+    <circle r="359"/><circle r="332"/><circle r="325" stroke-dasharray="2 5"/><circle r="286"/>
+    <path d="M0-357 309 178H-309ZM0 357 309-178H-309Z"/>
+    <use href="#quarter"/><use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+  </g>
+  <use href="#star" y="-336"/><use href="#star" y="336"/><use href="#star" x="-350" y="-181"/><use href="#star" x="322" y="221"/>
+  <use href="#star" x="-367" y="112" transform="scale(.73)"/><use href="#star" x="341" y="-327" transform="scale(.85)"/>
+</svg>

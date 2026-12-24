@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { DEFAULT_KEYBINDS, type KeybindMap } from '../config/settings.ts';
 
+const SLOT_KEYS = ['slot0', 'slot1', 'slot2', 'slot3', 'slot4'] as const;
+
 export class InputManager {
   private readonly pressedCodes = new Set<string>();
   private readonly mouseNdc = new THREE.Vector2(0, 0);
@@ -11,6 +13,7 @@ export class InputManager {
 
   private domElement: HTMLElement;
   private keybinds: KeybindMap = { ...DEFAULT_KEYBINDS };
+  private readonly boundCodes = new Set<string>();
   private gameActive = false;
   private hasPointerMoved = false;
 
@@ -20,26 +23,30 @@ export class InputManager {
   private consumableTriggered = false;
 
   private resetRequested = false;
-  private volleyTestRequested = false;
   private forceShrinkRequested = false;
   private mapSwitchRequest: 'map0' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'toggle' | null = null;
 
   constructor(domElement: HTMLElement, initialKeybinds?: KeybindMap) {
     this.domElement = domElement;
-    if (initialKeybinds) {
-      this.keybinds = { ...initialKeybinds };
-    }
+    this.setKeybinds(initialKeybinds ?? DEFAULT_KEYBINDS);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     domElement.addEventListener('pointermove', this.onPointerMove);
+    // Pointer events only report the first button down and the last button up.
+    // Mouse events also report chords, e.g. casting RMB while holding LMB.
+    domElement.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mouseup', this.onMouseUp);
     domElement.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('pointerup', this.onPointerUp);
     domElement.addEventListener('contextmenu', this.onContextMenu);
   }
 
   public setKeybinds(next: KeybindMap): void {
     this.keybinds = { ...next };
+    this.boundCodes.clear();
+    for (const code of Object.values(next)) this.boundCodes.add(code);
     this.clearState();
   }
 
@@ -58,7 +65,6 @@ export class InputManager {
     }
     this.consumableTriggered = false;
     this.resetRequested = false;
-    this.volleyTestRequested = false;
     this.forceShrinkRequested = false;
     this.mapSwitchRequest = null;
   }
@@ -120,12 +126,6 @@ export class InputManager {
     return true;
   }
 
-  public consumeVolleyTestRequest(): boolean {
-    if (!this.volleyTestRequested) return false;
-    this.volleyTestRequested = false;
-    return true;
-  }
-
   public consumeForceShrinkRequest(): boolean {
     if (!this.forceShrinkRequested) return false;
     this.forceShrinkRequested = false;
@@ -143,7 +143,10 @@ export class InputManager {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     this.domElement.removeEventListener('pointermove', this.onPointerMove);
+    this.domElement.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mouseup', this.onMouseUp);
     this.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointercancel', this.onPointerUp);
     window.removeEventListener('pointerup', this.onPointerUp);
     this.domElement.removeEventListener('contextmenu', this.onContextMenu);
   }
@@ -152,15 +155,8 @@ export class InputManager {
     if (!this.gameActive) return;
 
     this.pressedCodes.add(code);
-    const slotCodes = [
-      this.keybinds.slot0,
-      this.keybinds.slot1,
-      this.keybinds.slot2,
-      this.keybinds.slot3,
-      this.keybinds.slot4,
-    ];
-    for (let i = 0; i < 5; i++) {
-      if (slotCodes[i] === code) {
+    for (let i = 0; i < SLOT_KEYS.length; i++) {
+      if (this.keybinds[SLOT_KEYS[i]] === code) {
         this.slotPressed[i] = true;
         if (!isRepeat) {
           this.slotTriggered[i] = true;
@@ -174,7 +170,6 @@ export class InputManager {
 
     if (!isRepeat) {
       if (code === 'KeyR') this.resetRequested = true;
-      else if (code === 'KeyT') this.volleyTestRequested = true;
       else if (code === 'KeyX') this.forceShrinkRequested = true;
       else if (code === 'Digit1') this.mapSwitchRequest = 'map0';
       else if (code === 'Digit2') this.mapSwitchRequest = 'map1';
@@ -188,36 +183,30 @@ export class InputManager {
 
   private handleCodeUp(code: string): void {
     this.pressedCodes.delete(code);
-    const slotCodes = [
-      this.keybinds.slot0,
-      this.keybinds.slot1,
-      this.keybinds.slot2,
-      this.keybinds.slot3,
-      this.keybinds.slot4,
-    ];
-    for (let i = 0; i < 5; i++) {
-      if (slotCodes[i] === code) {
+    for (let i = 0; i < SLOT_KEYS.length; i++) {
+      if (this.keybinds[SLOT_KEYS[i]] === code) {
         this.slotPressed[i] = false;
       }
     }
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (this.gameActive && event.code === 'Space') {
+    if (!this.gameActive || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === 'Space' || event.code.startsWith('Arrow') || this.boundCodes.has(event.code)) {
       event.preventDefault();
     }
     this.handleCodeDown(event.code, event.repeat);
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
-    this.handleCodeUp(event.code);
+    if (this.gameActive) this.handleCodeUp(event.code);
   };
 
   private readonly onBlur = (): void => {
     this.clearState();
   };
 
-  private readonly onPointerMove = (event: PointerEvent): void => {
+  private readonly onPointerMove = (event: MouseEvent): void => {
     const rect = this.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     this.mouseNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -225,13 +214,25 @@ export class InputManager {
     this.hasPointerMoved = true;
   };
 
-  private readonly onPointerDown = (event: PointerEvent): void => {
+  private readonly onMouseDown = (event: MouseEvent): void => {
+    if (event.button === 1) event.preventDefault();
     this.onPointerMove(event);
     this.handleCodeDown(`Mouse${event.button}`, false);
   };
 
-  private readonly onPointerUp = (event: PointerEvent): void => {
+  private readonly onMouseUp = (event: MouseEvent): void => {
     this.handleCodeUp(`Mouse${event.button}`);
+  };
+
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    if (event.pointerType === 'mouse') return;
+    event.preventDefault(); // prevent duplicate compatibility mouse events
+    this.onMouseDown(event);
+  };
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    if (event.type === 'pointercancel') this.clearState();
+    else if (event.pointerType !== 'mouse') this.onMouseUp(event);
   };
 
   private readonly onContextMenu = (event: MouseEvent): void => {

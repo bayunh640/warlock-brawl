@@ -1,27 +1,10 @@
 import * as THREE from 'three';
+import { disposeObject } from '../render/disposeObject.ts';
 import { MAP2_PILLARS } from '../config/constants.ts';
+import type { SimPillarImpact } from '../core/MatchSimulation.ts';
 import type { StaticCircleObstacle, TerrainObstacle } from '../core/Physics.ts';
 import { buildVoxelStonePillar } from './models/VoxelPropsBuilder.ts';
-
-export interface StonePillarSpec {
-  id: string;
-  x: number;
-  z: number;
-  radius: number;
-  height: number;
-  rotationY: number;
-}
-
-export interface PillarImpactEvent {
-  pillarId: string;
-  startX: number;
-  startZ: number;
-  dirX: number;
-  dirZ: number;
-  length: number;
-  halfWidth: number;
-  damage: number;
-}
+import type { StonePillarSpec } from '../maps/MapLayouts.ts';
 
 /**
  * Destructible 10-HP Stone Pillar for Map 2 (石林).
@@ -149,10 +132,10 @@ export class StonePillarObstacle implements StaticCircleObstacle, TerrainObstacl
   }
 
   /**
-   * Steps toppling animation on fixed/render dt. Returns a PillarImpactEvent on the exact
+   * Steps toppling animation on fixed/render dt. Returns a SimPillarImpact on the exact
    * tick the pillar slams onto the ground so main.ts can deal 20 crush damage once!
    */
-  public stepTopple(dt: number): PillarImpactEvent | null {
+  public stepTopple(dt: number): SimPillarImpact | null {
     if (!this.toppling) return null;
 
     if (!this.impactTriggered) {
@@ -222,17 +205,7 @@ export class StonePillarObstacle implements StaticCircleObstacle, TerrainObstacl
   }
 
   public dispose(): void {
-    this.root.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material.dispose();
-        }
-      }
-    });
-    if (this.hpTexture) this.hpTexture.dispose();
+    disposeObject(this.root);
   }
 
   private buildPillarVisuals(spec: StonePillarSpec): void {

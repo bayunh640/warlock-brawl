@@ -4,16 +4,7 @@ import {
   buildVoxelArcaneCrystal,
   buildVoxelSandObelisk,
 } from './models/VoxelPropsBuilder.ts';
-
-export interface BiomeMonolithSpec {
-  id: string;
-  kind: 'sand_obelisk' | 'arcane_crystal';
-  x: number;
-  z: number;
-  radius: number;
-  maxHp: number;
-  rotationY: number;
-}
+import type { BiomeMonolithSpec } from '../maps/MapLayouts.ts';
 
 /**
  * Destructible terrain monolith used for:

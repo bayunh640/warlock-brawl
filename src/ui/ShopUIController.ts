@@ -74,6 +74,7 @@ export interface ScoreboardParticipantView {
 export interface ShopUIHandlers {
   onReturnToTitle: () => void;
   onLaunchRound: () => void;
+  onTransaction: (action: 'select' | 'buy' | 'undo') => void;
   getRenderContext: () => ShopRenderContext;
   onPlayerEconReplaced: (nextState: ParticipantEconomyState) => void;
   isShopActive: () => boolean;
@@ -153,22 +154,20 @@ export class ShopUIController {
     this.fitShopToViewport();
   };
 
-  /**
-   * Auto-scales `.shop-card` proportionally on shorter or high-DPI screens so all 5 skill schools
-   * remain completely visible in one glance with zero vertical scrolling.
-   */
+  // Fit five schools on laptops. Smaller screens use the scrollable CSS layout.
   public fitShopToViewport(): void {
     const card = this.shopCard;
     if (!card || !this.modalShop || this.modalShop.classList.contains('hidden')) return;
     card.style.transform = '';
+    if (window.matchMedia('(max-width: 839px), (max-height: 539px)').matches) return;
     const naturalH = card.offsetHeight;
     const naturalW = card.offsetWidth;
     if (naturalH <= 0 || naturalW <= 0) return;
-    const availH = Math.max(360, window.innerHeight - 16);
-    const availW = Math.max(600, window.innerWidth - 16);
+    const availH = window.innerHeight - 16;
+    const availW = window.innerWidth - 16;
     const scale = Math.min(1, availH / naturalH, availW / naturalW);
     if (scale < 0.995) {
-      card.style.transform = `scale(${Math.max(0.55, scale).toFixed(4)})`;
+      card.style.transform = `scale(${scale.toFixed(4)})`;
     }
   }
 
@@ -178,6 +177,7 @@ export class ShopUIController {
     this.undoStack.length = 0;
     this.modalShop?.classList.remove('hidden');
     this.render();
+    this.shopCard?.scrollTo(0, 0);
   }
 
   public hide(): void {
@@ -189,6 +189,8 @@ export class ShopUIController {
     const prev = cloneEconomyState(ctx.playerEcon);
     if (mutate(ctx.playerEcon)) {
       this.undoStack.push(prev);
+      const spent = prev.gold - ctx.playerEcon.gold;
+      this.handlers.onTransaction(spent === 0 ? 'select' : spent > 0 ? 'buy' : 'undo');
       this.render();
     }
   }
@@ -197,12 +199,14 @@ export class ShopUIController {
     const prev = this.undoStack.pop();
     if (!prev) return;
     this.handlers.onPlayerEconReplaced(prev);
+    this.handlers.onTransaction('undo');
     this.render();
   }
 
   private resetRoundPurchases(): void {
     if (!this.roundBaseline || this.undoStack.length === 0) return;
     this.handlers.onPlayerEconReplaced(cloneEconomyState(this.roundBaseline));
+    this.handlers.onTransaction('undo');
     this.undoStack.length = 0;
     this.render();
   }
@@ -306,7 +310,7 @@ export class ShopUIController {
           const upBtn = document.createElement('button');
           upBtn.type = 'button';
           upBtn.className = 'shop-tiny-btn';
-          upBtn.textContent = `升Lv.${lv + 1} (${upCost}G)`;
+          upBtn.textContent = `升Lv.${lv + 1} ${upCost}G`;
           upBtn.disabled = p.gold < upCost;
           upBtn.onclick = () => {
             this.runTransaction((state) => upgradeSkill(state, skillId).ok);
@@ -361,7 +365,10 @@ export class ShopUIController {
         }
         if (p.consumable) {
           const cons = CONSUMABLE_CATALOG[p.consumable];
-          const isCarriedOver = this.roundBaseline?.consumable === p.consumable;
+          // A carried scroll can be sold and bought again in this very shop.
+          // While it has never left the slot, every snapshot still contains it.
+          const isCarriedOver = this.roundBaseline?.consumable === p.consumable
+            && this.undoStack.every(before => before.consumable === p.consumable);
           const chip = document.createElement('button');
           chip.type = 'button';
           chip.className = 'shop-gear-chip consumable';
@@ -458,6 +465,7 @@ export class ShopUIController {
           const card = document.createElement('button');
           card.type = 'button';
           card.className = `pool-card ${owned ? 'equipped' : ''}`;
+          card.dataset.skill = skillId;
           card.disabled = owned ? upCost === null || p.gold < upCost : !buyCheck.ok;
 
           const rightBadge = owned
@@ -469,7 +477,9 @@ export class ShopUIController {
             ? `当前 Lv.${lv}: ${getSkillStatPreview(skillId, lv)}${lv < 3 ? ` → Lv.${lv + 1}: ${getSkillStatPreview(skillId, (lv + 1) as 2 | 3)}` : ''}`
             : def.summary;
 
-          card.title = `${def.name}（${rightBadge}）— ${statLine}`;
+          const reason = owned ? (upCost === null ? '已满级' : '金币不足') : buyCheck.reason;
+          const lock = card.disabled ? ` · ${reason}` : '';
+          card.title = `${def.name}（${rightBadge}）${lock} — ${statLine}`;
           card.innerHTML = `
             ${SKILL_ICON_SVGS[skillId]}
             <div class="pool-card-info">
@@ -610,10 +620,8 @@ export class ShopUIController {
             <div class="sb-metric indirect" title="岩浆灼烧 / 石柱倾倒 / 奥术水晶引爆"><span>间接伤害</span><strong>${Math.round(row.indirectDmg)}</strong></div>
             <div class="sb-metric total"><span>总伤害</span><strong>${Math.round(totalDmg)}</strong></div>
           </div>
-          <div class="sb-build-label">技能 Build</div>
-          <div class="sb-chips">${skillChips}</div>
-          <div class="sb-build-label">装备 & 药剂</div>
-          <div class="sb-chips">${gearParts.join('')}</div>
+          <div class="sb-chips" role="group" aria-label="技能">${skillChips}</div>
+          <div class="sb-chips" role="group" aria-label="装备与卷轴">${gearParts.join('')}</div>
         </div>
       `;
     };

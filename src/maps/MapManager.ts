@@ -1,434 +1,25 @@
 import * as THREE from 'three';
-import {
-  MAP1_TREES,
-  MAP2_PILLARS,
-  MAP3_SNOW,
-  MAP4_DESERT,
-  MAP5_ARCANE,
-  PHYSICS,
-  SHRINK_ZONE,
-  SPAWNS,
-  type MapId,
-} from '../config/constants.ts';
-import type { TerrainObstacle } from '../core/Physics.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { disposeObject } from '../render/disposeObject.ts';
+import { PHYSICS, SHRINK_ZONE, type MapId } from '../config/constants.ts';
 import type { ParticleSystem } from '../effects/ParticleSystem.ts';
-import { ArcanePortalPair, type PortalPairSpec } from '../entities/ArcanePortal.ts';
-import { BiomeMonolith, type BiomeMonolithSpec } from '../entities/BiomeMonolith.ts';
-import { IcePatch, type IcePatchSpec } from '../entities/IcePatch.ts';
-import { QuicksandPatch, type QuicksandSpec } from '../entities/QuicksandPatch.ts';
-import {
-  StonePillarObstacle,
-  type StonePillarSpec,
-} from '../entities/StonePillarObstacle.ts';
-import { TreeObstacle, type TreeSpec } from '../entities/TreeObstacle.ts';
+import { ArcanePortalPair } from '../entities/ArcanePortal.ts';
+import { BiomeMonolith } from '../entities/BiomeMonolith.ts';
+import { IcePatch } from '../entities/IcePatch.ts';
+import { QuicksandPatch } from '../entities/QuicksandPatch.ts';
+import { StonePillarObstacle } from '../entities/StonePillarObstacle.ts';
+import { TreeObstacle } from '../entities/TreeObstacle.ts';
 import { buildVoxelBeaconPost } from '../entities/models/VoxelPropsBuilder.ts';
+import {
+  generateRandomTreeLayout,
+  generateMap2PillarLayout,
+  generateMap3SnowLayout,
+  generateMap4DesertLayout,
+  generateMap5ArcaneLayout,
+  samplePointInCircle,
+} from './MapLayouts.ts';
 
-export interface TreeLayoutSummary {
-  specs: TreeSpec[];
-  totalCanopyArea: number;
-  totalColliderArea: number;
-  canopyAreaRatio: number;
-  colliderAreaRatio: number;
-}
-
-export interface Map3SnowLayout {
-  trees: TreeSpec[];
-  icePatches: IcePatchSpec[];
-}
-
-export interface Map4DesertLayout {
-  quicksands: QuicksandSpec[];
-  obelisks: BiomeMonolithSpec[];
-}
-
-export interface Map5ArcaneLayout {
-  portalPairs: PortalPairSpec[];
-  crystals: BiomeMonolithSpec[];
-}
-
-export interface SpawnAnchor {
-  x: number;
-  z: number;
-}
-
-const DEFAULT_SPAWNS: SpawnAnchor[] = [SPAWNS.PLAYER, ...SPAWNS.BOTS];
-
-function samplePointInCircle(maxRadius: number, rng: () => number): { x: number; z: number } {
-  const r = Math.sqrt(rng()) * maxRadius;
-  const theta = rng() * Math.PI * 2;
-  return { x: Math.cos(theta) * r, z: Math.sin(theta) * r };
-}
-
-/**
- * Map 1 pure random tree layout generator inside the circular arena (strictly <= 30% map area).
- */
-export function generateRandomTreeLayout(
-  spawnAnchors: SpawnAnchor[] = DEFAULT_SPAWNS,
-  rng: () => number = Math.random,
-): TreeLayoutSummary {
-  const maxAllowedArea = PHYSICS.ARENA_AREA * MAP1_TREES.MAX_AREA_RATIO;
-  const targetCount =
-    MAP1_TREES.MIN_COUNT +
-    Math.floor(rng() * (MAP1_TREES.MAX_COUNT - MAP1_TREES.MIN_COUNT + 1));
-
-  const specs: TreeSpec[] = [];
-  let totalCanopyArea = 0;
-  let totalColliderArea = 0;
-
-  const usableRadius = Math.min(SHRINK_ZONE.INITIAL_SAFE_RADIUS - 1.0, PHYSICS.ARENA_RADIUS - MAP1_TREES.BORDER_MARGIN);
-  const maxAttempts = targetCount * 45;
-
-  for (let attempt = 0; attempt < maxAttempts && specs.length < targetCount; attempt++) {
-    const radius =
-      MAP1_TREES.MIN_COLLIDER_RADIUS +
-      rng() * (MAP1_TREES.MAX_COLLIDER_RADIUS - MAP1_TREES.MIN_COLLIDER_RADIUS);
-    const canopyRadius = radius * MAP1_TREES.CANOPY_RADIUS_MULTIPLIER;
-    const canopyArea = Math.PI * canopyRadius * canopyRadius;
-
-    if (totalCanopyArea + canopyArea > maxAllowedArea) {
-      continue;
-    }
-
-    const { x, z } = samplePointInCircle(Math.max(1, usableRadius - radius), rng);
-
-    let tooCloseToSpawn = false;
-    for (const spawn of spawnAnchors) {
-      if (Math.hypot(x - spawn.x, z - spawn.z) < MAP1_TREES.SPAWN_CLEARANCE + radius) {
-        tooCloseToSpawn = true;
-        break;
-      }
-    }
-    if (tooCloseToSpawn) continue;
-
-    let overlapsTree = false;
-    for (const existing of specs) {
-      if (Math.hypot(x - existing.x, z - existing.z) < existing.radius + radius + MAP1_TREES.TREE_GAP) {
-        overlapsTree = true;
-        break;
-      }
-    }
-    if (overlapsTree) continue;
-
-    specs.push({
-      id: `tree-${specs.length + 1}`,
-      x,
-      z,
-      radius,
-      canopyRadius,
-      heightScale: 0.9 + rng() * 0.35,
-      rotationY: rng() * Math.PI * 2,
-      variant: rng() < 0.55 ? 'pine' : 'oak',
-      theme: 'forest',
-    });
-    totalCanopyArea += canopyArea;
-    totalColliderArea += Math.PI * radius * radius;
-  }
-
-  return {
-    specs,
-    totalCanopyArea,
-    totalColliderArea,
-    canopyAreaRatio: totalCanopyArea / PHYSICS.ARENA_AREA,
-    colliderAreaRatio: totalColliderArea / PHYSICS.ARENA_AREA,
-  };
-}
-
-/**
- * Map 2 pure random Stone Pillar generator inside circular arena: exactly 10 pillars (10 HP each).
- */
-export function generateMap2PillarLayout(
-  spawnAnchors: SpawnAnchor[] = DEFAULT_SPAWNS,
-  rng: () => number = Math.random,
-): StonePillarSpec[] {
-  const specs: StonePillarSpec[] = [];
-  const usableRadius = Math.min(SHRINK_ZONE.INITIAL_SAFE_RADIUS - 1.2, PHYSICS.ARENA_RADIUS - MAP2_PILLARS.BORDER_MARGIN);
-  const r = MAP2_PILLARS.RADIUS;
-
-  for (let attempt = 0; attempt < 1600 && specs.length < MAP2_PILLARS.COUNT; attempt++) {
-    const { x, z } = samplePointInCircle(Math.max(1, usableRadius - r), rng);
-
-    let blocked = false;
-    for (const spawn of spawnAnchors) {
-      if (Math.hypot(x - spawn.x, z - spawn.z) < MAP2_PILLARS.SPAWN_CLEARANCE + r) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    const minGap = attempt < 900 ? MAP2_PILLARS.PILLAR_GAP : 0.9;
-    for (const existing of specs) {
-      if (Math.hypot(x - existing.x, z - existing.z) < existing.radius + r + minGap) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    specs.push({
-      id: `pillar-${specs.length + 1}`,
-      x,
-      z,
-      radius: r,
-      height: MAP2_PILLARS.HEIGHT * (0.94 + rng() * 0.14),
-      rotationY: rng() * Math.PI * 2,
-    });
-  }
-
-  return specs;
-}
-
-/**
- * Map 3 pure random Snowfield generator inside circular arena:
- * exactly 15 snow trees + 5 random-sized regular ice patches.
- */
-export function generateMap3SnowLayout(
-  spawnAnchors: SpawnAnchor[] = DEFAULT_SPAWNS,
-  rng: () => number = Math.random,
-): Map3SnowLayout {
-  const icePatches: IcePatchSpec[] = [];
-  const usableRadius = Math.min(SHRINK_ZONE.INITIAL_SAFE_RADIUS - 1.0, PHYSICS.ARENA_RADIUS - MAP3_SNOW.BORDER_MARGIN);
-
-  // 1. Place exactly 5 regular random-sized ice patches strictly inside the circle
-  for (let attempt = 0; attempt < 1200 && icePatches.length < MAP3_SNOW.ICE_PATCH_COUNT; attempt++) {
-    const shape: 'circle' | 'rect' = rng() < 0.55 ? 'circle' : 'rect';
-    const halfX =
-      MAP3_SNOW.ICE_MIN_HALF + rng() * (MAP3_SNOW.ICE_MAX_HALF - MAP3_SNOW.ICE_MIN_HALF);
-    const halfZ =
-      shape === 'circle'
-        ? halfX
-        : MAP3_SNOW.ICE_MIN_HALF + rng() * (MAP3_SNOW.ICE_MAX_HALF - MAP3_SNOW.ICE_MIN_HALF);
-
-    const boundingR = shape === 'circle' ? halfX : Math.hypot(halfX, halfZ);
-    const { x, z } = samplePointInCircle(Math.max(2, usableRadius - boundingR), rng);
-
-    let overlaps = false;
-    const gap = attempt < 700 ? MAP3_SNOW.ICE_GAP : 0.15;
-    for (const existing of icePatches) {
-      const existingR =
-        existing.shape === 'circle' ? existing.halfX : Math.hypot(existing.halfX, existing.halfZ);
-      if (Math.hypot(x - existing.x, z - existing.z) < boundingR + existingR + gap) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (overlaps) continue;
-
-    icePatches.push({
-      id: `ice-${icePatches.length + 1}`,
-      shape,
-      x,
-      z,
-      halfX,
-      halfZ,
-    });
-  }
-
-  // 2. Place exactly 15 snow pine trees inside the circular arena
-  const trees: TreeSpec[] = [];
-  for (let attempt = 0; attempt < 2000 && trees.length < MAP3_SNOW.TREE_COUNT; attempt++) {
-    const radius =
-      MAP1_TREES.MIN_COLLIDER_RADIUS +
-      rng() * (MAP1_TREES.MAX_COLLIDER_RADIUS - MAP1_TREES.MIN_COLLIDER_RADIUS);
-    const canopyRadius = radius * MAP1_TREES.CANOPY_RADIUS_MULTIPLIER;
-    const { x, z } = samplePointInCircle(Math.max(2, usableRadius - radius), rng);
-
-    let blocked = false;
-    for (const spawn of spawnAnchors) {
-      if (Math.hypot(x - spawn.x, z - spawn.z) < MAP1_TREES.SPAWN_CLEARANCE + radius) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    if (attempt < 1100) {
-      for (const ice of icePatches) {
-        if (
-          Math.abs(x - ice.x) < ice.halfX + radius * 0.4 &&
-          Math.abs(z - ice.z) < ice.halfZ + radius * 0.4
-        ) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
-    }
-
-    const gap = attempt < 1300 ? MAP1_TREES.TREE_GAP : 0.65;
-    for (const existing of trees) {
-      if (Math.hypot(x - existing.x, z - existing.z) < existing.radius + radius + gap) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    trees.push({
-      id: `snow-tree-${trees.length + 1}`,
-      x,
-      z,
-      radius,
-      canopyRadius,
-      heightScale: 0.92 + rng() * 0.35,
-      rotationY: rng() * Math.PI * 2,
-      variant: 'pine',
-      theme: 'snow',
-    });
-  }
-
-  return { trees, icePatches };
-}
-
-/**
- * Map 4 pure circular Desert generator: 4 Quicksand vortexes + 8 Sandstone Obelisks (5 HP).
- */
-export function generateMap4DesertLayout(
-  spawnAnchors: SpawnAnchor[] = DEFAULT_SPAWNS,
-  rng: () => number = Math.random,
-): Map4DesertLayout {
-  const quicksands: QuicksandSpec[] = [];
-  const usableR = Math.min(SHRINK_ZONE.INITIAL_SAFE_RADIUS - 1.2, PHYSICS.ARENA_RADIUS - MAP4_DESERT.BORDER_MARGIN);
-
-  for (let attempt = 0; attempt < 900 && quicksands.length < MAP4_DESERT.QUICKSAND_COUNT; attempt++) {
-    const radius =
-      MAP4_DESERT.QUICKSAND_MIN_RADIUS +
-      rng() * (MAP4_DESERT.QUICKSAND_MAX_RADIUS - MAP4_DESERT.QUICKSAND_MIN_RADIUS);
-    const { x, z } = samplePointInCircle(Math.max(2, usableR - radius), rng);
-
-    let overlaps = false;
-    for (const q of quicksands) {
-      if (Math.hypot(x - q.x, z - q.z) < radius + q.radius + 1.5) {
-        overlaps = true;
-        break;
-      }
-    }
-    if (overlaps) continue;
-
-    quicksands.push({ id: `qs-${quicksands.length + 1}`, x, z, radius });
-  }
-
-  const obelisks: BiomeMonolithSpec[] = [];
-  const r = MAP4_DESERT.OBELISK_RADIUS;
-  for (let attempt = 0; attempt < 1200 && obelisks.length < MAP4_DESERT.OBELISK_COUNT; attempt++) {
-    const { x, z } = samplePointInCircle(Math.max(2, usableR - r), rng);
-
-    let blocked = false;
-    for (const sp of spawnAnchors) {
-      if (Math.hypot(x - sp.x, z - sp.z) < 3.4 + r) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    if (attempt < 700) {
-      for (const q of quicksands) {
-        if (Math.hypot(x - q.x, z - q.z) < q.radius + r * 0.6) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
-    }
-
-    for (const o of obelisks) {
-      if (Math.hypot(x - o.x, z - o.z) < o.radius + r + 1.8) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    obelisks.push({
-      id: `obelisk-${obelisks.length + 1}`,
-      kind: 'sand_obelisk',
-      x,
-      z,
-      radius: r,
-      maxHp: MAP4_DESERT.OBELISK_HP,
-      rotationY: rng() * Math.PI * 2,
-    });
-  }
-
-  return { quicksands, obelisks };
-}
-
-/**
- * Map 5 pure circular Arcane Ruin generator:
- * 2 Paired Bidirectional Portals (4 pads) + 6 Explosive Arcane Crystal Pillars (4 HP).
- */
-export function generateMap5ArcaneLayout(
-  spawnAnchors: SpawnAnchor[] = DEFAULT_SPAWNS,
-  rng: () => number = Math.random,
-): Map5ArcaneLayout {
-  const pairColors = [0x22d3ee, 0xfacc15];
-  const portalPairs: PortalPairSpec[] = [];
-  const allPads: Array<{ x: number; z: number }> = [];
-  const usableR = Math.min(SHRINK_ZONE.INITIAL_SAFE_RADIUS - 1.2, PHYSICS.ARENA_RADIUS - MAP5_ARCANE.BORDER_MARGIN) - MAP5_ARCANE.PORTAL_RADIUS;
-
-  // Place 2 well-separated opposing portal pairs (Pair 0 Cyan, Pair 1 Gold)
-  const baseAngle = rng() * Math.PI * 2;
-  for (let p = 0; p < MAP5_ARCANE.PORTAL_PAIR_COUNT; p++) {
-    const angleA = baseAngle + (p * Math.PI) / 2 + (rng() - 0.5) * 0.35;
-    const angleB = angleA + Math.PI + (rng() - 0.5) * 0.3;
-    const distA = 8.5 + rng() * Math.max(1, usableR - 8.5);
-    const distB = 8.5 + rng() * Math.max(1, usableR - 8.5);
-
-    const a = { x: Math.cos(angleA) * distA, z: Math.sin(angleA) * distA };
-    const b = { x: Math.cos(angleB) * distB, z: Math.sin(angleB) * distB };
-
-    portalPairs.push({ pairIndex: p, colorHex: pairColors[p % pairColors.length], a, b });
-    allPads.push(a, b);
-  }
-
-  const crystals: BiomeMonolithSpec[] = [];
-  const r = MAP5_ARCANE.CRYSTAL_RADIUS;
-  const crystalUsableR = Math.min(
-    SHRINK_ZONE.INITIAL_SAFE_RADIUS - 1.2,
-    PHYSICS.ARENA_RADIUS - MAP5_ARCANE.BORDER_MARGIN,
-  );
-  for (let attempt = 0; attempt < 1200 && crystals.length < MAP5_ARCANE.CRYSTAL_COUNT; attempt++) {
-    const { x, z } = samplePointInCircle(Math.max(2, crystalUsableR - r), rng);
-
-    let blocked = false;
-    for (const sp of spawnAnchors) {
-      if (Math.hypot(x - sp.x, z - sp.z) < 3.4 + r) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    for (const pad of allPads) {
-      if (Math.hypot(x - pad.x, z - pad.z) < MAP5_ARCANE.PORTAL_RADIUS + r + 1.5) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    for (const c of crystals) {
-      if (Math.hypot(x - c.x, z - c.z) < c.radius + r + 2.2) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-
-    crystals.push({
-      id: `crystal-${crystals.length + 1}`,
-      kind: 'arcane_crystal',
-      x,
-      z,
-      radius: r,
-      maxHp: MAP5_ARCANE.CRYSTAL_HP,
-      rotationY: rng() * Math.PI * 2,
-    });
-  }
-
-  return { portalPairs, crystals };
-}
+type ArenaObstacle = TreeObstacle | StonePillarObstacle | BiomeMonolith;
 
 export class MapManager {
   private readonly scene: THREE.Scene;
@@ -457,6 +48,11 @@ export class MapManager {
   }> = [];
   private mapAnimTime = 0;
   private readonly debrisDummy = new THREE.Object3D();
+  private remains: THREE.InstancedMesh | null = null;
+  private scorch: THREE.InstancedMesh | null = null;
+  private readonly remainsTint = new THREE.Color();
+  private readonly impactPoint = new THREE.Vector3();
+  private readonly obstacles: ArenaObstacle[] = [];
 
   private initialTreeCount = 0;
   private initialPillarCount = 0;
@@ -471,6 +67,7 @@ export class MapManager {
     hemiLight: THREE.HemisphereLight,
     sunLight: THREE.DirectionalLight,
     rimLight: THREE.DirectionalLight,
+    private readonly layoutRng: () => number,
   ) {
     this.scene = scene;
     this.hemiLight = hemiLight;
@@ -503,8 +100,9 @@ export class MapManager {
     return this.portalPairs;
   }
 
-  public getObstacles(): TerrainObstacle[] {
-    const list: TerrainObstacle[] = [];
+  public getObstacles(): ArenaObstacle[] {
+    const list = this.obstacles;
+    list.length = 0;
     for (const t of this.trees) {
       if (t.alive) list.push(t);
     }
@@ -579,7 +177,7 @@ export class MapManager {
   }
 
   public loadMap(mapId: MapId): void {
-    this.clearCurrentMap();
+    this.dispose();
     this.currentMapId = mapId;
     this.mapRoot = new THREE.Group();
     this.scene.add(this.mapRoot);
@@ -605,65 +203,67 @@ export class MapManager {
         this.buildMap0PlainArena();
         break;
     }
+
+    // One record per possible fragment. These cosmetic batches never own live colliders.
+    const capacity = this.trees.length * 2 + this.pillars.length * 4;
+    if (capacity > 0) {
+      const boxes = new THREE.BoxGeometry();
+      this.remains = new THREE.InstancedMesh(boxes, new THREE.MeshStandardMaterial({ roughness: 0.92 }), capacity);
+      this.remains.receiveShadow = true;
+      this.remains.setColorAt(0, this.remainsTint);
+      this.remains.count = 0;
+      this.remains.frustumCulled = false;
+      this.mapRoot.add(this.remains);
+      if (this.trees.length > 0) {
+        const shade = new THREE.MeshBasicMaterial({ color: 0x261c15, transparent: true, opacity: 0.52, depthWrite: false });
+        this.scorch = new THREE.InstancedMesh(boxes, shade, this.trees.length);
+        this.scorch.count = 0;
+        this.scorch.frustumCulled = false;
+        this.mapRoot.add(this.scorch);
+      }
+    }
+  }
+
+  private addFragment(batch: THREE.InstancedMesh, x: number, y: number, z: number,
+                      width: number, height: number, yaw: number, tint?: number): void {
+    const dummy = this.debrisDummy;
+    dummy.position.set(x, y, z);
+    dummy.scale.set(width, height, width);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    const i = batch.count++;
+    batch.setMatrixAt(i, dummy.matrix);
+    batch.instanceMatrix.needsUpdate = true;
+    if (tint !== undefined) {
+      batch.setColorAt(i, this.remainsTint.setHex(tint));
+      batch.instanceColor!.needsUpdate = true;
+    }
   }
 
   public removeTree(tree: TreeObstacle, leaveStump = true): void {
     this.mapRoot.remove(tree.root);
     tree.dispose();
-
-    if (leaveStump) {
-      const scorch = new THREE.Mesh(
-        new THREE.BoxGeometry(tree.radius * 1.1, 0.03, tree.radius * 1.1),
-        new THREE.MeshBasicMaterial({
-          color: 0x261c15,
-          transparent: true,
-          opacity: 0.52,
-          depthWrite: false,
-        }),
-      );
-      scorch.position.set(tree.x, 0.02, tree.z);
-      scorch.rotation.y = Math.PI * 0.25;
-      this.mapRoot.add(scorch);
-
-      const stumpW = tree.radius * 0.56;
-      const stump = new THREE.Mesh(
-        new THREE.BoxGeometry(stumpW, 0.26, stumpW),
-        new THREE.MeshStandardMaterial({ color: 0x54351d, roughness: 0.94 }),
-      );
-      stump.position.set(tree.x, 0.13, tree.z);
-      stump.receiveShadow = true;
-      this.mapRoot.add(stump);
-
-      const heartwood = new THREE.Mesh(
-        new THREE.BoxGeometry(stumpW * 0.65, 0.04, stumpW * 0.65),
-        new THREE.MeshStandardMaterial({ color: 0xc99c68, roughness: 0.9 }),
-      );
-      heartwood.position.set(tree.x, 0.27, tree.z);
-      this.mapRoot.add(heartwood);
-    }
+    if (!leaveStump) return;
+    const w = tree.radius * 0.56;
+    this.addFragment(this.scorch!, tree.x, 0.02, tree.z, tree.radius * 1.1, 0.03, Math.PI * 0.25);
+    this.addFragment(this.remains!, tree.x, 0.13, tree.z, w, 0.26, 0, 0x54351d);
+    this.addFragment(this.remains!, tree.x, 0.27, tree.z, w * 0.65, 0.04, 0, 0xc99c68);
   }
 
   public removeStonePillar(pillar: StonePillarObstacle, leaveRubble = true): void {
     this.mapRoot.remove(pillar.root);
     pillar.dispose();
-
-    if (leaveRubble) {
-      const rubbleMat = new THREE.MeshStandardMaterial({
-        color: 0x6b7482,
-        roughness: 0.92,
-      });
-      for (let i = 0; i < 4; i++) {
-        const sz = 0.22 + Math.random() * 0.18;
-        const rock = new THREE.Mesh(new THREE.BoxGeometry(sz, sz * 0.75, sz), rubbleMat);
-        const angle = (Math.PI * 2 * i) / 4 + Math.random() * 0.5;
-        rock.position.set(
-          pillar.x + Math.cos(angle) * (0.28 + Math.random() * 0.42),
-          sz * 0.38,
-          pillar.z + Math.sin(angle) * (0.28 + Math.random() * 0.42),
-        );
-        rock.rotation.y = Math.random() * Math.PI;
-        this.mapRoot.add(rock);
-      }
+    if (!leaveRubble) return;
+    for (let i = 0; i < 4; i++) {
+      const sz = 0.22 + Math.random() * 0.18;
+      const angle = Math.PI * i / 2 + Math.random() * 0.5;
+      this.addFragment(
+        this.remains!,
+        pillar.x + Math.cos(angle) * (0.28 + Math.random() * 0.42),
+        sz * 0.38,
+        pillar.z + Math.sin(angle) * (0.28 + Math.random() * 0.42),
+        sz, sz * 0.75, Math.random() * Math.PI, 0x6b7482,
+      );
     }
   }
 
@@ -702,8 +302,8 @@ export class MapManager {
       if (!tree.alive) continue;
       if (tree.x * tree.x + tree.z * tree.z >= safeSq) {
         tree.alive = false;
-        particles.spawnExplosion(new THREE.Vector3(tree.x, 0.8, tree.z), 0xff4500, 0xfde047);
-        particles.spawnWoodDebris(new THREE.Vector3(tree.x, 0, tree.z), true);
+        particles.spawnExplosion(this.impactPoint.set(tree.x, 0.8, tree.z), 0xff4500, 0xfde047);
+        particles.spawnWoodDebris(this.impactPoint.set(tree.x, 0, tree.z), true);
         this.removeTree(tree, false);
       }
     }
@@ -712,7 +312,7 @@ export class MapManager {
       if (!pillar.alive && !pillar.toppling) continue;
       if (pillar.x * pillar.x + pillar.z * pillar.z >= safeSq) {
         pillar.destroyByShrinkZone();
-        particles.spawnExplosion(new THREE.Vector3(pillar.x, 1.2, pillar.z), 0xff4500, 0x94a3b8);
+        particles.spawnExplosion(this.impactPoint.set(pillar.x, 1.2, pillar.z), 0xff4500, 0x94a3b8);
         this.removeStonePillar(pillar, false);
       }
     }
@@ -720,7 +320,7 @@ export class MapManager {
     for (const ice of this.icePatches) {
       if (!ice.alive) continue;
       if (ice.isEngulfedByShrinkZone(safeRadius)) {
-        particles.spawnExplosion(new THREE.Vector3(ice.x, 0.3, ice.z), 0x38bdf8, 0xffffff);
+        particles.spawnExplosion(this.impactPoint.set(ice.x, 0.3, ice.z), 0x38bdf8, 0xffffff);
         this.removeIcePatch(ice);
       }
     }
@@ -728,7 +328,7 @@ export class MapManager {
     for (const qs of this.quicksands) {
       if (!qs.alive) continue;
       if (qs.isEngulfedByShrinkZone(safeRadius)) {
-        particles.spawnExplosion(new THREE.Vector3(qs.x, 0.3, qs.z), 0xd97706, 0xff4500);
+        particles.spawnExplosion(this.impactPoint.set(qs.x, 0.3, qs.z), 0xd97706, 0xff4500);
         this.removeQuicksand(qs);
       }
     }
@@ -736,7 +336,7 @@ export class MapManager {
     for (const m of this.monoliths) {
       if (!m.alive) continue;
       if (m.x * m.x + m.z * m.z >= safeSq) {
-        particles.spawnExplosion(new THREE.Vector3(m.x, 1.0, m.z), 0xff4500, 0xfde047);
+        particles.spawnExplosion(this.impactPoint.set(m.x, 1.0, m.z), 0xff4500, 0xfde047);
         this.removeMonolith(m);
       }
     }
@@ -744,8 +344,8 @@ export class MapManager {
     for (const pair of this.portalPairs) {
       if (!pair.alive) continue;
       if (pair.isEngulfedByShrinkZone(safeRadius)) {
-        particles.spawnExplosion(new THREE.Vector3(pair.a.x, 0.6, pair.a.z), pair.colorHex, 0xffffff);
-        particles.spawnExplosion(new THREE.Vector3(pair.b.x, 0.6, pair.b.z), pair.colorHex, 0xffffff);
+        particles.spawnExplosion(this.impactPoint.set(pair.a.x, 0.6, pair.a.z), pair.colorHex, 0xffffff);
+        particles.spawnExplosion(this.impactPoint.set(pair.b.x, 0.6, pair.b.z), pair.colorHex, 0xffffff);
         this.removePortalPair(pair);
       }
     }
@@ -791,13 +391,12 @@ export class MapManager {
     }
   }
 
-  private clearCurrentMap(): void {
-    for (const tree of this.trees) tree.dispose();
-    for (const pillar of this.pillars) pillar.dispose();
-    for (const ice of this.icePatches) ice.dispose();
-    for (const qs of this.quicksands) qs.dispose();
-    for (const m of this.monoliths) m.dispose();
-    for (const p of this.portalPairs) p.dispose();
+  public dispose(): void {
+    // Removed terrain is disposed at destruction. Only visit the nodes still attached.
+    disposeObject(this.mapRoot);
+    this.scene.remove(this.mapRoot);
+    this.remains = this.scorch = null;
+    this.obstacles.length = 0;
     this.trees = [];
     this.pillars = [];
     this.icePatches = [];
@@ -813,31 +412,8 @@ export class MapManager {
     this.initialMonolithCount = 0;
     this.initialPortalCount = 0;
     this.initialAreaRatio = 0;
-
-    this.mapRoot.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
-        obj.geometry.dispose();
-        const mat = obj.material;
-        if (Array.isArray(mat)) {
-          mat.forEach((m) => this.disposeMaterial(m));
-        } else if (mat) {
-          this.disposeMaterial(mat);
-        }
-      }
-    });
-    this.scene.remove(this.mapRoot);
   }
 
-  private disposeMaterial(mat: THREE.Material): void {
-    if ('map' in mat && mat.map instanceof THREE.Texture) {
-      mat.map.dispose();
-    }
-    mat.dispose();
-  }
-
-  /**
-   * Builds a clean circular radial/concentric tactical grid inside radius R = 20.
-   */
   private addCircularGrid(ringColor: number, opacity: number): void {
     const R = PHYSICS.ARENA_RADIUS;
     const mat = new THREE.MeshBasicMaterial({
@@ -848,13 +424,14 @@ export class MapManager {
       depthWrite: false,
     });
 
-    // Concentric distance rings every 4 units (2 grid cells)
+    const rings: THREE.RingGeometry[] = [];
     for (let r = 4; r <= R - 2; r += 4) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.04, r + 0.04, 72), mat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.015;
-      this.mapRoot.add(ring);
+      rings.push(new THREE.RingGeometry(r - 0.04, r + 0.04, 72));
     }
+    const grid = new THREE.Mesh(mergeGeometries(rings), mat);
+    grid.rotation.x = -Math.PI / 2;
+    grid.position.y = 0.015;
+    this.mapRoot.add(grid);
 
     // 8 radial compass spokes
     const spokePositions: number[] = [];
@@ -1000,15 +577,20 @@ export class MapManager {
     edgeRing.position.y = 0.03;
     this.mapRoot.add(edgeRing);
 
-    // 8 symmetric voxel crystal lantern beacons
-    for (let i = 0; i < 8; i++) {
-      const a = (Math.PI * 2 * i) / 8;
-      const bx = Math.cos(a) * (R + 0.38);
-      const bz = Math.sin(a) * (R + 0.38);
-      const beacon = buildVoxelBeaconPost(wallColor, capColor);
-      beacon.position.set(bx, 0, bz);
-      beacon.rotation.y = -a;
-      this.mapRoot.add(beacon);
+    // The eight fixed lanterns share one solid batch and one emissive batch.
+    const beacon = buildVoxelBeaconPost(wallColor, capColor);
+    for (const part of beacon.children) {
+      if (!(part instanceof THREE.Mesh)) continue;
+      const batch = new THREE.InstancedMesh(part.geometry, part.material, 8);
+      batch.castShadow = part.castShadow;
+      for (let i = 0; i < 8; i++) {
+        const angle = Math.PI * i / 4;
+        beacon.position.set(Math.cos(angle) * (R + 0.38), 0, Math.sin(angle) * (R + 0.38));
+        beacon.rotation.y = -angle;
+        beacon.updateMatrix();
+        batch.setMatrixAt(i, beacon.matrix);
+      }
+      this.mapRoot.add(batch);
     }
   }
 
@@ -1072,7 +654,7 @@ export class MapManager {
     this.addCircularPerimeter(0x647066, 0xa3e635, 0xfde047);
     this.addMeadowDecorations();
 
-    const layout = generateRandomTreeLayout();
+    const layout = generateRandomTreeLayout(undefined, this.layoutRng);
     this.initialTreeCount = layout.specs.length;
     this.initialAreaRatio = layout.canopyAreaRatio;
     for (const spec of layout.specs) {
@@ -1129,7 +711,7 @@ export class MapManager {
     pebbles.instanceMatrix.needsUpdate = true;
     this.mapRoot.add(pebbles);
 
-    const specs = generateMap2PillarLayout();
+    const specs = generateMap2PillarLayout(undefined, this.layoutRng);
     this.initialPillarCount = specs.length;
     for (const spec of specs) {
       const pillar = new StonePillarObstacle(spec);
@@ -1167,7 +749,7 @@ export class MapManager {
     this.addCircularGrid(0x60a5fa, 0.2);
     this.addCircularPerimeter(0x52657d, 0x38bdf8, 0xbae6fd);
 
-    const { trees, icePatches } = generateMap3SnowLayout();
+    const { trees, icePatches } = generateMap3SnowLayout(undefined, this.layoutRng);
     this.initialTreeCount = trees.length;
     this.initialIceCount = icePatches.length;
 
@@ -1213,7 +795,7 @@ export class MapManager {
     this.addCircularGrid(0xb45309, 0.22);
     this.addCircularPerimeter(0x9a581c, 0xfbbf24, 0xfef08a);
 
-    const { quicksands, obelisks } = generateMap4DesertLayout();
+    const { quicksands, obelisks } = generateMap4DesertLayout(undefined, this.layoutRng);
     this.initialQuicksandCount = quicksands.length;
     this.initialMonolithCount = obelisks.length;
 
@@ -1259,7 +841,7 @@ export class MapManager {
     this.addCircularGrid(0x818cf8, 0.3);
     this.addCircularPerimeter(0x3f3785, 0xc084fc, 0x22d3ee);
 
-    const { portalPairs, crystals } = generateMap5ArcaneLayout();
+    const { portalPairs, crystals } = generateMap5ArcaneLayout(undefined, this.layoutRng);
     this.initialPortalCount = portalPairs.length;
     this.initialMonolithCount = crystals.length;
 

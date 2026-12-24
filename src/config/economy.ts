@@ -339,9 +339,16 @@ export interface RoundIncomeBreakdown {
   wonRound: boolean;
 }
 
+export const FFA_RANK_POINTS = [0, 4, 2, 1, 0] as const;
+
+export function compareTiedPlayers(a: ParticipantEconomyState, b: ParticipantEconomyState): number {
+  return b.wins - a.wins || b.totalDamage - a.totalDamage;
+}
+
 export interface ParticipantEconomyState {
   gold: number;
   wins: number;
+  totalDamage: number;
   loseStreak: number;
   /** Slot 0 is always 'fireball'; slots 1..4 start null and are purchased in the shop */
   slots: [SkillId, ConfigurableSkillId | null, ConfigurableSkillId | null, ConfigurableSkillId | null, ConfigurableSkillId | null];
@@ -355,6 +362,7 @@ export function createInitialEconomyState(): ParticipantEconomyState {
   return {
     gold: ECONOMY.ROUND_STIPENDS[0],
     wins: 0,
+    totalDamage: 0,
     loseStreak: 0,
     slots: ['fireball', null, null, null, null],
     skillLevels: { fireball: 1 },
@@ -368,6 +376,7 @@ export function cloneEconomyState(state: ParticipantEconomyState): ParticipantEc
   return {
     gold: state.gold,
     wins: state.wins,
+    totalDamage: state.totalDamage,
     loseStreak: state.loseStreak,
     slots: [...state.slots] as ParticipantEconomyState['slots'],
     skillLevels: { ...state.skillLevels },
@@ -563,6 +572,7 @@ export function settleRoundEconomy(
     consumableUsed?: boolean;
   },
 ): RoundIncomeBreakdown {
+  state.totalDamage += params.damageDealt;
   if (params.wonRound) {
     state.wins += 1;
     state.loseStreak = 0;
@@ -613,7 +623,7 @@ export function settleRoundEconomy(
 
 /**
  * AI Bot Shopper: spends gold intelligently each round respecting 5-school rules,
- * upgrading core skills, filling passive slots, and grabbing leftover consumables.
+ * upgrading core skills and filling passive slots. Live bots do not buy scrolls.
  */
 export function runBotShopAI(
   state: ParticipantEconomyState,

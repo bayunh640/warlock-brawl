@@ -1,15 +1,5 @@
 import * as THREE from 'three';
-
-export interface IcePatchSpec {
-  id: string;
-  shape: 'circle' | 'rect';
-  x: number;
-  z: number;
-  /** For circle: radius; for rect: half-width along X */
-  halfX: number;
-  /** For circle: radius; for rect: half-depth along Z */
-  halfZ: number;
-}
+import type { IcePatchSpec } from '../maps/MapLayouts.ts';
 
 const ICE_VERTEX_SHADER = `
   varying vec2 vLocalPos;

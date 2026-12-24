@@ -69,13 +69,24 @@ export const KEYBIND_LABELS: Record<BindAction, string> = {
 };
 
 const STORAGE_KEY = 'warlock_brawl_settings_v1';
+export let settingsNotice = '';
+
+// Shared by the settings editor and old saves. Arrows and match controls
+// already have a fixed meaning in InputManager, independent of keybinds.
+export function isBindableCode(code: unknown): code is string {
+  return typeof code === 'string' && !/^(Key[RMX]|Digit[1-6])$/.test(code)
+    && /^(Key[A-Z]|Digit[0-9]|Mouse[012]|Space|Shift(Left|Right)|Numpad([0-9]|Add|Subtract|Decimal|Multiply|Divide|Enter)|Backquote|Minus|Equal|Bracket(Left|Right)|Backslash|Semicolon|Quote|Comma|Period|Slash|Enter|Backspace|Home|End|PageUp|PageDown|Insert|Delete)$/.test(code);
+}
+
 
 export function formatKeyCode(code: string): string {
   if (code === 'Mouse0') return 'LMB';
   if (code === 'Mouse2') return 'RMB';
   if (code === 'Mouse1') return 'MMB';
   if (code === 'Space') return 'SPACE';
-  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
+  if (code === 'ShiftLeft') return 'L SHIFT';
+  if (code === 'ShiftRight') return 'R SHIFT';
+  if (code.startsWith('Numpad')) return 'N' + code.slice(6).toUpperCase();
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   return code.toUpperCase();
@@ -93,7 +104,7 @@ export function isValidSchoolLoadout(loadout: unknown): loadout is PersistedSett
     if (schools.has(school)) return false;
     schools.add(school);
   }
-  return new Set(loadout).size === 4;
+  return true;
 }
 
 export function loadPersistedSettings(): PersistedSettings {
@@ -109,71 +120,84 @@ export function loadPersistedSettings(): PersistedSettings {
     selectedHero: 'neon_cat',
   };
 
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return fallback;
-  }
+  settingsNotice = '';
+  if (typeof window === 'undefined') return fallback;
 
+  let parsed: Partial<PersistedSettings>;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
-
-    // Migrate legacy flame_walk -> meteor & blackhole -> arcane_collapse
-    let loadout = fallback.loadout;
-    if (Array.isArray(parsed.loadout)) {
-      const migrated = parsed.loadout.map((id) => {
-        if ((id as string) === 'flame_walk') return 'meteor';
-        if ((id as string) === 'blackhole') return 'arcane_collapse';
-        return id;
-      });
-      if (isValidSchoolLoadout(migrated)) {
-        loadout = migrated;
-      }
-    }
-
-    const keybinds: KeybindMap = { ...DEFAULT_KEYBINDS };
-    if (parsed.keybinds && typeof parsed.keybinds === 'object') {
-      for (const action of Object.keys(DEFAULT_KEYBINDS) as BindAction[]) {
-        const val = parsed.keybinds[action];
-        if (typeof val === 'string' && val.length > 0) {
-          keybinds[action] = val;
-        }
-      }
-    }
-
-    const validMaps: MapId[] = ['map0', 'map1', 'map2', 'map3', 'map4', 'map5'];
-    const selectedMap = validMaps.includes(parsed.selectedMap as MapId)
-      ? (parsed.selectedMap as MapId)
-      : 'map0';
-
-    const validDiffs: BotDifficulty[] = ['low', 'medium', 'high'];
-    const botDifficulty: BotDifficulty = validDiffs.includes(parsed.botDifficulty as BotDifficulty)
-      ? (parsed.botDifficulty as BotDifficulty)
-      : 'low';
-
-    return {
-      loadout,
-      keybinds,
-      muted: Boolean(parsed.muted),
-      selectedMap,
-      botDifficulty,
-      bloomEnabled: parsed.bloomEnabled !== false,
-      shadowsEnabled: parsed.shadowsEnabled !== false,
-      characterStyle: parsed.characterStyle === 'glb' ? 'glb' : 'voxel',
-      selectedHero: HERO_LIST.some((h) => h.id === parsed.selectedHero)
-        ? (parsed.selectedHero as HeroId)
-        : fallback.selectedHero,
-    };
-  } catch {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    if (error instanceof SyntaxError) settingsNotice = '本地设置文件已损坏，已载入默认设置。';
+    else if (error instanceof DOMException) settingsNotice = '无法读取浏览器存储，本次使用默认设置。';
+    else throw error;
     return fallback;
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    settingsNotice = '本地设置格式无效，已载入默认设置。';
+    return fallback;
+  }
+
+  // Migrate legacy flame_walk -> meteor & blackhole -> arcane_collapse
+  let loadout = fallback.loadout;
+  if (Array.isArray(parsed.loadout)) {
+    const migrated = parsed.loadout.map((id) => {
+      if ((id as string) === 'flame_walk') return 'meteor';
+      if ((id as string) === 'blackhole') return 'arcane_collapse';
+      return id;
+    });
+    if (isValidSchoolLoadout(migrated)) {
+      loadout = migrated;
+    }
+  }
+
+  let keybinds = fallback.keybinds;
+  if (parsed.keybinds) {
+    const custom = { ...DEFAULT_KEYBINDS };
+    for (const action of Object.keys(custom) as BindAction[]) {
+      custom[action] = parsed.keybinds[action] ?? DEFAULT_KEYBINDS[action];
+    }
+    const codes = Object.values(custom);
+    if (codes.every(isBindableCode) && new Set(codes).size === codes.length) {
+      keybinds = custom;
+    } else {
+      settingsNotice = '保存的键位存在冲突或无效值，已恢复默认键位。';
+    }
+  }
+
+  const validMaps: MapId[] = ['map0', 'map1', 'map2', 'map3', 'map4', 'map5'];
+  const selectedMap = validMaps.includes(parsed.selectedMap as MapId)
+    ? (parsed.selectedMap as MapId)
+    : 'map0';
+
+  const validDiffs: BotDifficulty[] = ['low', 'medium', 'high'];
+  const botDifficulty: BotDifficulty = validDiffs.includes(parsed.botDifficulty as BotDifficulty)
+    ? (parsed.botDifficulty as BotDifficulty)
+    : 'low';
+
+  return {
+    loadout,
+    keybinds,
+    muted: parsed.muted === true,
+    selectedMap,
+    botDifficulty,
+    bloomEnabled: parsed.bloomEnabled !== false,
+    shadowsEnabled: parsed.shadowsEnabled !== false,
+    characterStyle: parsed.characterStyle === 'glb' ? 'glb' : 'voxel',
+    selectedHero: HERO_LIST.some((h) => h.id === parsed.selectedHero)
+      ? (parsed.selectedHero as HeroId)
+      : fallback.selectedHero,
+  };
 }
 
 export function savePersistedSettings(settings: PersistedSettings): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage quota errors
+    settingsNotice = '';
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    settingsNotice = '浏览器存储不可用，设置仅在本次页面中生效。';
   }
 }

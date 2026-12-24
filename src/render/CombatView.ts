@@ -12,7 +12,8 @@ import { MeteorStrike } from '../entities/MeteorStrike.ts';
 import { SkeletonMage } from '../entities/SkeletonMage.ts';
 import { SoulHealOrb } from '../entities/SoulHealOrb.ts';
 import { Wizard, type WizardModelStyle } from '../entities/Wizard.ts';
-import { ShrinkZoneView } from '../maps/ShrinkZone.ts';
+import { disposeObject } from './disposeObject.ts';
+import { ShrinkZoneView } from './ShrinkZoneView.ts';
 
 export interface CombatViewTickFeedback {
   hitstopSec: number;
@@ -57,6 +58,7 @@ export class CombatView {
 
   private readonly activeIds = new Set<string>();
   private playerId = 'player';
+  private emberTimer = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -72,7 +74,7 @@ export class CombatView {
 
     this.scene.add(this.shrinkView.root);
 
-    // Fixed persistent 4-light pool: keeps NUM_POINT_LIGHTS constant forever (zero shader recompiles!)
+    // Keep NUM_POINT_LIGHTS fixed when spells enter or leave the scene.
     for (let i = 0; i < 4; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 12, 1.5);
       light.castShadow = false;
@@ -94,7 +96,7 @@ export class CombatView {
 
   public replaceWizards(wizards: Wizard[], playerId = 'player'): void {
     for (const oldW of this.wizards.values()) {
-      this.scene.remove(oldW.root);
+      oldW.dispose();
     }
     this.wizards.clear();
     this.playerId = playerId;
@@ -105,6 +107,7 @@ export class CombatView {
   }
 
   public resetShrinkView(radius: number): void {
+    this.emberTimer = 0;
     this.shrinkView.sync(radius, 0);
   }
 
@@ -257,6 +260,16 @@ export class CombatView {
       if (visW) {
         visW.syncFromSimState(simW);
       }
+    }
+
+    // Ambient embers are cosmetic. They must never consume the simulation RNG.
+    this.emberTimer += dt;
+    if (this.emberTimer >= 0.12 && !sim.roundSettled) {
+      this.emberTimer = 0;
+      const safe = sim.shrinkSim.currentRadius;
+      const angle = Math.random() * Math.PI * 2;
+      const r = safe + Math.random() * (PHYSICS.ARENA_RADIUS - safe);
+      this.particles.spawnZoneBurn(_tmpVecA.set(Math.cos(angle) * r, 0, Math.sin(angle) * r));
     }
 
     // 2. Sync Projectiles
@@ -645,6 +658,14 @@ export class CombatView {
         _tmpVecB.set(ev.toX, 0.9, ev.toZ);
         this.particles.spawnSwapTether(_tmpVecA, _tmpVecB);
         this.sound.playSwap(SoundManager.panFromWorldX((ev.fromX + ev.toX) * 0.5));
+        if (ev.casterId !== this.playerId && ev.targetId !== this.playerId) break;
+        if (ev.targetKind === 'wizard') {
+          fb.hitstopSec = Math.max(fb.hitstopSec, 0.03);
+          if (ev.targetId === this.playerId) {
+            fb.toasts.push('你被移形换位了，注意安全区！');
+            break;
+          }
+        }
         if (ev.targetKind === 'obstacle') {
           const obsName =
             ev.obsKind === 'stone_pillar'
@@ -903,16 +924,9 @@ export class CombatView {
       case 'wizard_burn': {
         _tmpVecA.set(ev.x, 0, ev.z);
         this.particles.spawnZoneBurn(_tmpVecA);
-        const pw = this.wizards.get(this.playerId);
-        if (pw && Math.hypot(pw.position.x - ev.x, pw.position.z - ev.z) < 2.2) {
+        if (ev.wizardId === this.playerId) {
           this.sound.playLavaBurn(SoundManager.panFromWorldX(ev.x));
         }
-        break;
-      }
-
-      case 'lava_rim_ember': {
-        _tmpVecA.set(ev.x, 0, ev.z);
-        this.particles.spawnZoneBurn(_tmpVecA);
         break;
       }
 
@@ -960,7 +974,7 @@ export class CombatView {
   }
 
   /**
-   * Per-render-frame visual update (strictly Zero-GC!).
+   * Per-render-frame visual update. Reuse scratch vectors and pooled effects.
    */
   public updateVisuals(
     alpha: number,
@@ -1065,6 +1079,9 @@ export class CombatView {
 
   public dispose(): void {
     this.clearDynamicEntities();
-    this.scene.remove(this.shrinkView.root);
+    for (const wizard of this.wizards.values()) wizard.dispose();
+    this.wizards.clear();
+    this.scene.remove(this.shrinkView.root, ...this.spellLightPool);
+    disposeObject(this.shrinkView.root);
   }
 }

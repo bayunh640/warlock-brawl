@@ -224,6 +224,7 @@ export class BlizzardZone {
   }
 
   public dispose(): void {
+    this.spearsMesh.dispose();
     this.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();

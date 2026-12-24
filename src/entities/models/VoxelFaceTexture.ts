@@ -567,7 +567,7 @@ function quantizeToPixelArt(
   pxCtx: CanvasRenderingContext2D,
   archetype: FaceArchetype,
   expr: FaceExpression,
-): void {
+): ImageData {
   pxCtx.clearRect(0, 0, PIXEL_W, PIXEL_H);
   pxCtx.imageSmoothingEnabled = true;
   pxCtx.imageSmoothingQuality = 'high';
@@ -620,7 +620,7 @@ function quantizeToPixelArt(
 
   // Stamp Gemini 娘's signature crisp 1px pure-white little cat fang (小虎牙) on her lively smile!
   if (archetype === 'neon_cat' && (expr === 'idle' || expr === 'victory')) {
-    const fx = expr === 'victory' ? 21 : 21;
+    const fx = 21;
     const fy = 24;
     const fIdx = (fy * PIXEL_W + fx) * 4;
     d[fIdx] = 255;
@@ -629,13 +629,13 @@ function quantizeToPixelArt(
     d[fIdx + 3] = 255;
   }
 
-  pxCtx.putImageData(img, 0, 0);
+  return img;
 }
 
 /**
  * Creates a crisp pixelated 40x31 anime chibi face texture + material mapped onto the voxel head front.
  * Paints at 256x196 for exact Nendoroid proportions and downsamples to crisp NearestFilter pixel art
- * only when expression or blink state actually changes (zero per-frame GC).
+ * on first use of an expression. Blink and combat frames reuse the painted pixels.
  */
 export function createVoxelFaceController(theme: VoxelFaceTheme): VoxelFaceController | null {
   if (typeof document === 'undefined') return null;
@@ -666,15 +666,20 @@ export function createVoxelFaceController(theme: VoxelFaceTheme): VoxelFaceContr
     metalness: 0.0,
   });
 
-  let lastExpr: FaceExpression | null = null;
-  let lastBlink = false;
+  const frames = new Map<FaceExpression | 'blink', ImageData>();
+  let lastFrame: FaceExpression | 'blink' | null = null;
 
   const setExpression = (expr: FaceExpression, blinking = false): void => {
-    if (expr === lastExpr && blinking === lastBlink) return;
-    lastExpr = expr;
-    lastBlink = blinking;
-    paintFaceCanvas(hiCtx, theme, expr, blinking);
-    quantizeToPixelArt(hiCanvas, pxCtx, theme.archetype, expr);
+    const key = expr === 'idle' && blinking ? 'blink' : expr;
+    if (key === lastFrame) return;
+    let pixels = frames.get(key);
+    if (!pixels) {
+      paintFaceCanvas(hiCtx, theme, expr, key === 'blink');
+      pixels = quantizeToPixelArt(hiCanvas, pxCtx, theme.archetype, expr);
+      frames.set(key, pixels);
+    }
+    pxCtx.putImageData(pixels, 0, 0);
+    lastFrame = key;
     texture.needsUpdate = true;
   };
 

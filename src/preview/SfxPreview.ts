@@ -55,6 +55,21 @@ const SFX_ENTRIES: SfxEntry[] = [
   { id: 'shrink_warn', label: '⚠️ 缩圈 3s 预警钟', category: '场景、卷轴与终结 (Env & KO)', durationSec: 0.7, trigger: (s) => s.playShrinkWarning() },
   { id: 'ko_lava_final', label: '💀 熔岩绝杀慢动作 KO', category: '场景、卷轴与终结 (Env & KO)', durationSec: 0.95, trigger: (s) => s.playWizardKO(true, true, 0) },
   { id: 'victory', label: '🏆 胜利华彩号角', category: '场景、卷轴与终结 (Env & KO)', durationSec: 1.25, trigger: (s) => s.playVictory() },
+  { id: 'ui:select', label: '选择 / 换槽', category: '界面反馈 (UI)', durationSec: 0.16, trigger: s => s.playUi('select') },
+  { id: 'ui:buy', label: '💰 购买 / 升级（金币）', category: '界面反馈 (UI)', durationSec: 0.45, trigger: s => s.playUi('buy') },
+  { id: 'ui:undo', label: '退换 / 撤销', category: '界面反馈 (UI)', durationSec: 0.26, trigger: s => s.playUi('undo') },
+  { id: 'ui:start', label: '进入竞技场', category: '界面反馈 (UI)', durationSec: 0.4, trigger: s => s.playUi('start') },
+  {
+    id: 'mix:meteor_ko', label: '四重陨石 + 巨火球命中 + 绝杀', category: '混音压力测试 (Mix)', durationSec: 1.65,
+    trigger: s => {
+      for (const pan of [-0.65, 0.2, -0.25, 0.7]) {
+        s.playHit('giant_fireball', pan);
+        s.playMeteorImpact(pan);
+        s.playKnockbackHit('giant_fireball', 0.1, pan === -0.65, pan);
+      }
+      s.playWizardKO(true, true, 0.1);
+    },
+  },
 ];
 
 interface AcousticMetric {
@@ -262,8 +277,22 @@ export function mountSfxPreview(container: HTMLElement): void {
   statusBar.id = 'sfx-status';
   statusBar.style.cssText =
     'margin-bottom:16px;padding:10px 14px;border-radius:8px;background:rgba(30,41,59,0.7);border:1px solid rgba(148,163,184,0.18);font-size:13px;color:#cbd5e1;';
-  statusBar.textContent = '点击任意音效按钮即可现场试听，或点击「🔬 运行声学体检」验证全部 39 组波形指标。';
+  statusBar.textContent = `点击音效按钮现场试听，或运行声学体检验证全部 ${SFX_ENTRIES.length} 组波形。`;
   wrap.appendChild(statusBar);
+
+  const showFailure = (error: unknown): void => {
+    statusBar.textContent = `音效加载或渲染失败 · ${error}。请检查资源后重试。`;
+  };
+  const preparePlayback = async (): Promise<boolean> => {
+    sm.unlock();
+    try {
+      await sm.preloadAll();
+      return true;
+    } catch (error) {
+      showFailure(error);
+      return false;
+    }
+  };
 
   // Categorized sound pads
   const categories = [...new Set(SFX_ENTRIES.map((e) => e.category))];
@@ -284,8 +313,8 @@ export function mountSfxPreview(container: HTMLElement): void {
       btn.textContent = entry.label;
       btn.style.cssText =
         'padding:10px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.22);background:rgba(15,23,42,0.85);color:#f1f5f9;font-size:13px;font-weight:600;text-align:left;cursor:pointer;transition:transform 0.06s,border-color 0.12s;';
-      btn.addEventListener('click', () => {
-        sm.unlock();
+      btn.addEventListener('click', async () => {
+        if (!await preparePlayback()) return;
         entry.trigger(sm);
         statusBar.textContent = `🔊 正在播放：${entry.label} (${entry.id})`;
         btn.style.borderColor = '#38bdf8';
@@ -308,8 +337,8 @@ export function mountSfxPreview(container: HTMLElement): void {
   wrap.appendChild(auditBox);
 
   // Combo preview button
-  wrap.querySelector('#sfx-play-combo')?.addEventListener('click', () => {
-    sm.unlock();
+  wrap.querySelector('#sfx-play-combo')?.addEventListener('click', async () => {
+    if (!await preparePlayback()) return;
     const seq: Array<{ delayMs: number; id: string }> = [
       { delayMs: 0, id: 'cast:fireball' },
       { delayMs: 260, id: 'hit:fireball' },
@@ -335,11 +364,18 @@ export function mountSfxPreview(container: HTMLElement): void {
 
   // Acoustic OfflineAudioContext audit
   wrap.querySelector('#sfx-run-audit')?.addEventListener('click', async () => {
-    statusBar.textContent = '🔬 正在用真实 OfflineAudioContext 逐条渲染 39 组音效...';
+    auditBox.style.display = 'none';
+    auditBox.textContent = '';
+    statusBar.textContent = `正在离线检查 ${SFX_ENTRIES.length} 组音效…`;
     const metrics: AcousticMetric[] = [];
-    for (const entry of SFX_ENTRIES) {
-      const buf = await renderEntryOffline(entry);
-      metrics.push(analyzeBuffer(entry, buf));
+    try {
+      for (const entry of SFX_ENTRIES) {
+        const buf = await renderEntryOffline(entry);
+        metrics.push(analyzeBuffer(entry, buf));
+      }
+    } catch (error) {
+      showFailure(error);
+      return;
     }
     const issues = metrics.filter((m) => m.hasNaN || m.peak < 0.08 || m.peak > 0.995);
     const lines = [
@@ -355,14 +391,20 @@ export function mountSfxPreview(container: HTMLElement): void {
     auditBox.style.display = 'block';
     statusBar.textContent =
       issues.length === 0
-        ? `✅ 声学体检全部通过（${metrics.length}/${metrics.length} 无 NaN、无削波、瞬态清晰）`
+        ? `✅ 声学体检全部通过（${metrics.length}/${metrics.length} 采样值有限且峰值达标）`
         : `⚠️ 声学体检发现 ${issues.length} 项警告，请查看下方报表。`;
   });
 
   // WAV reel exporter
   wrap.querySelector('#sfx-export-wav')?.addEventListener('click', async () => {
     statusBar.textContent = '💾 正在离线合成 44.1kHz 立体声 WAV 试听母带...';
-    const blob = await renderAuditionReelWav();
+    let blob: Blob;
+    try {
+      blob = await renderAuditionReelWav();
+    } catch (error) {
+      showFailure(error);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
  * and subtle directional face shading (MagicaVoxel / Crossy Road aesthetic).
  *
  * All solid voxels compile into a single indexed BufferGeometry with linear vertex colors
- * (zero textures, minimal draw calls, ~400-1,000 tris per full chibi character).
+ * (zero textures and one draw per opaque part).
  */
 
 export interface VoxelCell {
@@ -309,6 +309,10 @@ export class VoxelGrid {
 
     const tmpColor = new THREE.Color();
     const [px, py, pz] = pivot;
+    // A run extends only through consecutive, fully lit faces of the same color.
+    // Keep shaded quads separate so the four AO corners and their diagonals survive.
+    const runs = FACES.map(() => new Map<VoxelCell, number>());
+    const aoLevels = [3, 3, 3, 3];
 
     for (const entry of this.cells.values()) {
       const { x, y, z, cell } = entry;
@@ -326,26 +330,12 @@ export class VoxelGrid {
         const ny = y + face.dir[1];
         const nz = z + face.dir[2];
 
-        // Cull faces shared with another voxel of the same material group
-        const neighbor = this.get(nx, ny, nz);
-        if (neighbor && Boolean(neighbor.emissive) === isEmissive) {
-          continue;
-        }
+        // Both solid and emissive voxels are opaque.
+        if (this.has(nx, ny, nz)) continue;
 
-        const baseVertex = posArr.length / 3;
-        const aoLevels: [number, number, number, number] = [3, 3, 3, 3];
-
-        for (let c = 0; c < 4; c++) {
-          const corner = face.corners[c];
-          posArr.push(
-            (x + corner[0] - px) * voxelSize,
-            (y + corner[1] - py) * voxelSize,
-            (z + corner[2] - pz) * voxelSize,
-          );
-          normArr.push(face.dir[0], face.dir[1], face.dir[2]);
-
-          let shade = 1.0;
-          if (!isEmissive) {
+        let flat = true;
+        if (!isEmissive) {
+          for (let c = 0; c < 4; c++) {
             const [su, sv] = face.cornerSigns[c];
             const s1 = this.has(
               nx + face.uAxis[0] * su,
@@ -373,16 +363,42 @@ export class VoxelGrid {
                   : 0;
             const level = s1 && s2 ? 0 : 3 - (s1 + s2 + cr);
             aoLevels[c] = level;
-            shade = AO_CURVE[level] * face.shade;
-          } else {
-            shade = emissiveHdrGain;
+            if (level !== 3) flat = false;
           }
+        }
 
+        const baseVertex = posArr.length / 3;
+        if (flat) {
+          const [ux, uy, uz] = face.uAxis;
+          const prev = this.get(x - ux, y - uy, z - uz);
+          const start = prev && prev.color === cell.color && prev.emissive === cell.emissive
+            ? runs[f].get(prev) : undefined;
+          runs[f].set(cell, start ?? baseVertex);
+          if (start !== undefined) {
+            // Advance just the two vertices on the positive U edge.
+            const axis = ux ? 0 : uy ? 1 : 2;
+            const end = ((x - px) * ux + (y - py) * uy + (z - pz) * uz + 1) * voxelSize;
+            for (let c = 0; c < 4; c++) {
+              if (face.cornerSigns[c][0] > 0) posArr[(start + c) * 3 + axis] = end;
+            }
+            continue;
+          }
+        }
+
+        for (let c = 0; c < 4; c++) {
+          const corner = face.corners[c];
+          posArr.push(
+            (x + corner[0] - px) * voxelSize,
+            (y + corner[1] - py) * voxelSize,
+            (z + corner[2] - pz) * voxelSize,
+          );
+          normArr.push(face.dir[0], face.dir[1], face.dir[2]);
+          const shade = isEmissive ? emissiveHdrGain : AO_CURVE[aoLevels[c]] * face.shade;
           colArr.push(tmpColor.r * shade, tmpColor.g * shade, tmpColor.b * shade);
         }
 
         // Flip quad triangulation when AO is asymmetric so shading stays smooth
-        if (aoLevels[0] + aoLevels[2] > aoLevels[1] + aoLevels[3]) {
+        if (!flat && aoLevels[0] + aoLevels[2] > aoLevels[1] + aoLevels[3]) {
           idxArr.push(
             baseVertex,
             baseVertex + 1,

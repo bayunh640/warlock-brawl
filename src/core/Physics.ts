@@ -1,12 +1,34 @@
-import * as THREE from 'three';
 import { COMBAT, MAP4_DESERT, PHYSICS } from '../config/constants.ts';
 
+/** Mutable simulation coordinates. Y stays at ground level for the render adapter. */
+export class SimVector {
+  x: number;
+  y: number;
+  z: number;
+
+  constructor(x = 0, y = 0, z = 0) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+  }
+
+  set(x: number, y: number, z: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+  }
+
+  copy(v: SimVector): void {
+    this.set(v.x, v.y, v.z);
+  }
+}
+
 export interface PhysicsBody {
-  position: THREE.Vector3;
-  prevPosition: THREE.Vector3;
-  inputVelocity: THREE.Vector3;
-  knockbackVelocity: THREE.Vector3;
-  finalVelocity: THREE.Vector3;
+  position: SimVector;
+  prevPosition: SimVector;
+  inputVelocity: SimVector;
+  knockbackVelocity: SimVector;
+  finalVelocity: SimVector;
   radius: number;
   /** True while body is actively undergoing fireball knockback displacement */
   isKnockedBack: boolean;
@@ -95,13 +117,13 @@ export function applyKnockback(
   hitDirZ: number,
   force: number = PHYSICS.KNOCKBACK_FORCE,
   applyPostSlow = true,
-): void {
+): boolean {
   if (hasShieldUnstoppable(body)) {
-    return;
+    return false;
   }
   const len = Math.hypot(hitDirX, hitDirZ);
   if (len < 1e-6) {
-    return;
+    return false;
   }
   const nx = hitDirX / len;
   const nz = hitDirZ / len;
@@ -129,6 +151,7 @@ export function applyKnockback(
     body.applySlowAfterKnockback = true;
   }
   body.isKnockedBack = true;
+  return true;
 }
 
 /**
@@ -387,7 +410,7 @@ export function reflectDirectionXZ(
   return { x: rx / rLen, z: rz / rLen };
 }
 
-function stripInwardVelocity(vec: THREE.Vector3, nx: number, nz: number): void {
+function stripInwardVelocity(vec: SimVector, nx: number, nz: number): void {
   const dot = vec.x * nx + vec.z * nz;
   if (dot > 0) {
     vec.x -= dot * nx;

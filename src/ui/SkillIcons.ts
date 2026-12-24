@@ -3,13 +3,6 @@ import type { SkillId } from '../config/constants.ts';
 export const SKILL_ICON_SVGS: Record<SkillId, string> = {
   fireball: `
     <svg class="skill-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <defs>
-        <radialGradient id="g-fb" cx="50%" cy="55%" r="50%">
-          <stop offset="0%" stop-color="#fff7cc" />
-          <stop offset="55%" stop-color="#ff8c1a" />
-          <stop offset="100%" stop-color="#dc2626" />
-        </radialGradient>
-      </defs>
       <path d="M24 5 C29 13 38 18 37 29 C36 37 30 43 24 43 C17 43 11 37 11 29 C11 21 17 17 18 11 C21 14 23 11 24 5 Z" fill="url(#g-fb)" />
       <circle cx="24" cy="30" r="6" fill="#fffbe6" />
     </svg>`,
@@ -22,13 +15,6 @@ export const SKILL_ICON_SVGS: Record<SkillId, string> = {
     </svg>`,
   giant_fireball: `
     <svg class="skill-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <defs>
-        <radialGradient id="g-giant" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#ffffff" />
-          <stop offset="45%" stop-color="#ff6b1a" />
-          <stop offset="100%" stop-color="#b91c1c" />
-        </radialGradient>
-      </defs>
       <circle cx="24" cy="24" r="17" fill="url(#g-giant)" stroke="#fde047" stroke-width="2.2" />
       <circle cx="24" cy="24" r="8" fill="#fff7ed" opacity="0.9" />
     </svg>`,

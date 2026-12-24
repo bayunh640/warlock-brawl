@@ -1,12 +1,6 @@
 import * as THREE from 'three';
 import { MAP5_ARCANE } from '../config/constants.ts';
-
-export interface PortalPairSpec {
-  pairIndex: number;
-  colorHex: number;
-  a: { x: number; z: number };
-  b: { x: number; z: number };
-}
+import type { PortalPairSpec } from '../maps/MapLayouts.ts';
 
 interface PortalPadVisual {
   group: THREE.Group;

@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import {
   COMBAT,
   PHYSICS,
@@ -9,7 +8,7 @@ import {
   type SkillId,
 } from '../config/constants.ts';
 import { ECONOMY, type ConsumableId } from '../config/economy.ts';
-import type { StaticCircleObstacle } from '../core/Physics.ts';
+import { SimVector, type StaticCircleObstacle } from '../core/Physics.ts';
 
 export type BotDifficulty = 'low' | 'medium' | 'high';
 
@@ -181,7 +180,7 @@ export class BotController {
   private strafeTimer = 1.6;
   private castDecisionTimer = 1.1;
   private reflectCheckTimer = 0.2;
-  private readonly moveDir = new THREE.Vector3(0, 0, 0);
+  private readonly moveDir = new SimVector(0, 0, 0);
 
   constructor(difficulty: BotDifficulty = 'low') {
     this.difficulty = difficulty;
@@ -374,7 +373,7 @@ export class BotController {
       this.castDecisionTimer = frenzyActive
         ? 0.06 + rng() * 0.05
         : prof.castIntervalMin + rng() * (prof.castIntervalMax - prof.castIntervalMin);
-      cast = this.pickSkillToCast(bot, target, safeRadius, prof, rng, frenzyActive);
+      cast = this.pickSkillToCast(bot, target, enemiesOrSingle, safeRadius, prof, rng, frenzyActive);
       if (cast) {
         this.lastCastSkill = cast.skillId;
       }
@@ -475,7 +474,7 @@ export class BotController {
     prof: DifficultyProfile,
     dt: number,
     rng: () => number,
-  ): THREE.Vector3 {
+  ): SimVector {
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
       this.strafeSign = rng() < 0.5 ? 1 : -1;
@@ -609,7 +608,7 @@ export class BotController {
     // 5. Escape incoming Meteors (Medium & High)
     if (prof.dodgeMeteors) {
       for (const m of meteors) {
-        if (!m.alive || m.impacted) continue;
+        if (!m.alive || m.impacted || m.ownerId === bot.id) continue;
         const dx = bot.position.x - m.x;
         const dz = bot.position.z - m.z;
         const d = Math.hypot(dx, dz);
@@ -672,7 +671,7 @@ export class BotController {
     meteors: BotZoneHazardView[],
   ): BotZoneHazardView | null {
     for (const m of meteors) {
-      if (!m.alive || m.impacted) continue;
+      if (!m.alive || m.impacted || m.ownerId === bot.id) continue;
       const d = Math.hypot(bot.position.x - m.x, bot.position.z - m.z);
       if (d <= m.radius + bot.radius * 0.6) {
         return m;
@@ -746,6 +745,7 @@ export class BotController {
   private pickSkillToCast(
     bot: BotActorView,
     target: BotActorView,
+    enemies: BotActorView | BotActorView[],
     safeRadius: number,
     prof: DifficultyProfile,
     rng: () => number,
@@ -770,10 +770,23 @@ export class BotController {
       // Emergency Swap rescue: swap with a safe enemy in range, or fire inward to teleport 5 cells + gain shield!
       const swapIdx = this.skills.indexOf('swap');
       if (prof.tacticalSkillScoring && swapIdx !== -1 && this.cooldowns[swapIdx] <= 0) {
-        const targetSafe = targetDistFromCenter < safeRadius - 1.2;
-        if (targetSafe && distToTarget <= COMBAT.SWAP_MAX_DISTANCE + 0.8) {
+        // The weakest/closest enemy may be burning too. Look for a safe landing instead.
+        let rescue: BotActorView | null = null;
+        let bestRadius = safeRadius - 1.2;
+        for (const e of Array.isArray(enemies) ? enemies : [enemies]) {
+          if (!e.alive || e.id === bot.id || e.reflectShieldTimer > 0 || e.flashScrollTimer || e.invulnTimer) continue;
+          const range = Math.hypot(e.position.x - bot.position.x, e.position.z - bot.position.z);
+          if (range > COMBAT.SWAP_MAX_DISTANCE + e.radius) continue;
+          const lead = range / COMBAT.SWAP_SPEED * prof.leadFactor;
+          const radius = Math.hypot(e.position.x + e.finalVelocity.x * lead, e.position.z + e.finalVelocity.z * lead);
+          if (radius < bestRadius) {
+            rescue = e;
+            bestRadius = radius;
+          }
+        }
+        if (rescue) {
           this.cooldowns[swapIdx] = this.getCooldownFor('swap');
-          const aimed = this.computeAimPoint(bot, target, 'swap', prof, rng);
+          const aimed = this.computeAimPoint(bot, rescue, 'swap', prof, rng);
           return { skillId: 'swap', targetX: aimed.x, targetZ: aimed.z };
         }
         if (distFromCenter > safeRadius + 0.3) {
@@ -783,7 +796,8 @@ export class BotController {
       }
     }
 
-    const candidates: Array<{ idx: number; score: number }> = [];
+    let chosenIdx = -1;
+    let bestScore = -Infinity;
     for (let i = 0; i < this.skills.length; i++) {
       if (this.cooldowns[i] > 0) continue;
       const id = this.skills[i];
@@ -841,13 +855,13 @@ export class BotController {
           }
         }
       }
-      candidates.push({ idx: i, score });
+      if (score > bestScore) {
+        bestScore = score;
+        chosenIdx = i;
+      }
     }
 
-    if (candidates.length === 0) return null;
-
-    candidates.sort((a, b) => b.score - a.score);
-    const chosenIdx = candidates[0].idx;
+    if (chosenIdx < 0) return null;
     const skillId = this.skills[chosenIdx];
     this.cooldowns[chosenIdx] = this.getCooldownFor(skillId, frenzyActive);
 
@@ -892,6 +906,7 @@ export class BotController {
     let enemyAhead = false;
     for (const e of enemies) {
       if (!e.alive || e.id === bot.id) continue;
+      if (Math.hypot(e.position.x, e.position.z) >= safeRadius - 0.45) continue;
       const rx = e.position.x - orb.position.x;
       const rz = e.position.z - orb.position.z;
       const fwd = rx * orb.direction.x + rz * orb.direction.z;
@@ -904,7 +919,7 @@ export class BotController {
     }
 
     // 1. Prevent lava overshoot: orb is still safe but next tick would cross into lava!
-    if (orbDist <= safeRadius - 0.55 && nextDist > safeRadius - 0.45 && !enemyAhead) {
+    if (orbDist < safeRadius && nextDist > orbDist && nextDist > safeRadius - 0.45 && !enemyAhead) {
       return true;
     }
 
