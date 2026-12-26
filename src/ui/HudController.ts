@@ -66,6 +66,8 @@ export interface HudCallbacks {
   onStartPrimary: () => void;
   onLaunchQuickGame: () => void;
   onToggleAudioMute: () => void;
+  onChangeBgmVolume: (volume: number) => void;
+  onToggleBgmBackground: () => void;
   onToggleBloom: () => void;
   onToggleShadows: () => void;
   onToggleCharacterStyle: () => void;
@@ -126,9 +128,13 @@ export class HudController {
   private readonly settingsDevLock = document.getElementById('settings-dev-lock');
   private readonly settingsDevTurnaround = document.getElementById('settings-dev-turnaround');
   private readonly settingsDevSfx = document.getElementById('settings-dev-sfx');
+  private readonly settingsDevBgm = document.getElementById('settings-dev-bgm');
   private devPanelOpen = false;
   private devUnlocked = false;
   private readonly settingsAudioToggle = document.getElementById('settings-audio-toggle');
+  private readonly settingsBgmVolume = document.getElementById('settings-bgm-volume') as HTMLInputElement | null;
+  private readonly settingsBgmVolumeVal = document.getElementById('settings-bgm-volume-val');
+  private readonly settingsBgmBgToggle = document.getElementById('settings-bgm-bg-toggle');
   private readonly settingsBotDiffGroup = document.getElementById('settings-bot-difficulty');
   private readonly settingsBloomToggle = document.getElementById('settings-bloom-toggle');
   private readonly settingsShadowToggle = document.getElementById('settings-shadow-toggle');
@@ -266,6 +272,11 @@ export class HudController {
       this.renderSettingsModal();
     });
     this.settingsAudioToggle?.addEventListener('click', () => this.cb.onToggleAudioMute());
+    this.settingsBgmVolume?.addEventListener('input', () => {
+      const pct = Number(this.settingsBgmVolume?.value ?? 48);
+      this.cb.onChangeBgmVolume(pct / 100);
+    });
+    this.settingsBgmBgToggle?.addEventListener('click', () => this.cb.onToggleBgmBackground());
     this.settingsBloomToggle?.addEventListener('click', () => this.cb.onToggleBloom());
     this.settingsShadowToggle?.addEventListener('click', () => this.cb.onToggleShadows());
     this.settingsModelToggle?.addEventListener('click', () => this.cb.onToggleCharacterStyle());
@@ -327,6 +338,10 @@ export class HudController {
     this.settingsDevSfx?.addEventListener('click', () => {
       if (!this.devUnlocked) return;
       window.location.href = './?preview=sfx';
+    });
+    this.settingsDevBgm?.addEventListener('click', () => {
+      if (!this.devUnlocked) return;
+      window.location.href = './?preview=bgm';
     });
 
     // In-game HUD controls
@@ -459,12 +474,24 @@ export class HudController {
 
   public syncAudioButtons(): void {
     const muted = this.cb.isAudioMuted();
+    const bgmPct = Math.round((this.cb.getSettings().bgmVolume ?? 0.48) * 100);
     if (this.btnMute) {
       this.btnMute.textContent = muted ? '🔇 静音' : '🔊 音效';
     }
     if (this.settingsAudioToggle) {
       this.settingsAudioToggle.textContent = muted ? '🔇 已静音' : '🔊 开启';
       this.settingsAudioToggle.classList.toggle('active', !muted);
+    }
+    if (this.settingsBgmVolume && document.activeElement !== this.settingsBgmVolume) {
+      this.settingsBgmVolume.value = String(bgmPct);
+    }
+    if (this.settingsBgmVolumeVal) {
+      this.settingsBgmVolumeVal.textContent = muted || bgmPct === 0 ? '关闭' : `${bgmPct}%`;
+    }
+    if (this.settingsBgmBgToggle) {
+      const bgOn = this.cb.getSettings().bgmPlayInBackground === true;
+      this.settingsBgmBgToggle.textContent = bgOn ? '🔊 后台继续' : '⏸ 后台暂停';
+      this.settingsBgmBgToggle.classList.toggle('active', bgOn);
     }
   }
 

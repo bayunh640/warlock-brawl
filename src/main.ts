@@ -4,6 +4,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { BOT_DIFFICULTY_LABELS, type BotDifficulty } from './ai/BotController.ts';
+import { computeShrinkBgmRate, getSharedBgmManager } from './audio/BgmManager.ts';
 import { SoundManager } from './audio/SoundManager.ts';
 import {
   MAP4_DESERT,
@@ -94,6 +95,7 @@ class WarlockBrawlGame {
   private readonly input: InputManager;
   private readonly gameRng = createRng(Math.floor(Math.random() * 0x100000000));
   private readonly sound = new SoundManager();
+  private readonly bgm = getSharedBgmManager();
   private readonly particles: ParticleSystem;
   private readonly mapManager: MapManager;
   private readonly simEnv: SimEnvironment;
@@ -150,6 +152,7 @@ class WarlockBrawlGame {
   private matchPaused = false;
   private activeSkills: (SkillId | null)[];
   private roundEndedHandled = false;
+  private victoryApplausePlayed = false;
   private playerKillerLabel = '岩浆/环境';
 
   // 6-Round Economy Tournament state
@@ -172,6 +175,9 @@ class WarlockBrawlGame {
     if (this.settings.muted) {
       this.sound.toggleMute();
     }
+    this.bgm.setVolume(this.settings.bgmVolume);
+    this.bgm.setMuted(this.settings.muted);
+    this.bgm.setPlayInBackground(this.settings.bgmPlayInBackground);
     this.activeSkills = ['fireball', ...this.settings.loadout];
 
     // 1. Renderer (capped DPR <= 1.5, autoReset = false for accurate Perf HUD)
@@ -233,7 +239,10 @@ class WarlockBrawlGame {
     this.input = new InputManager(this.renderer.domElement, this.settings.keybinds);
     this.input.setGameActive(false);
 
-    const unlockAudio = () => this.sound.unlock();
+    const unlockAudio = () => {
+      this.sound.unlock();
+      this.bgm.resumePendingScene();
+    };
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
 
@@ -321,6 +330,19 @@ class WarlockBrawlGame {
       onLaunchQuickGame: () => this.startQuickGame(),
       onToggleAudioMute: () => {
         this.settings.muted = this.sound.toggleMute();
+        this.bgm.setMuted(this.settings.muted);
+        savePersistedSettings(this.settings);
+        this.hud.syncAudioButtons();
+      },
+      onChangeBgmVolume: (volume: number) => {
+        this.settings.bgmVolume = Math.max(0, Math.min(1, volume));
+        this.bgm.setVolume(this.settings.bgmVolume);
+        savePersistedSettings(this.settings);
+        this.hud.syncAudioButtons();
+      },
+      onToggleBgmBackground: () => {
+        this.settings.bgmPlayInBackground = !this.settings.bgmPlayInBackground;
+        this.bgm.setPlayInBackground(this.settings.bgmPlayInBackground);
         savePersistedSettings(this.settings);
         this.hud.syncAudioButtons();
       },
@@ -384,6 +406,9 @@ class WarlockBrawlGame {
       activeCollapses: this.sim.collapses.length,
       activeMeteors: this.sim.meteors.length,
       activeSkeletons: this.sim.skeletons.length,
+      bgmTrack: this.bgm.getActiveTrackId(),
+      bgmRate: Number(this.bgm.getCurrentRate().toFixed(3)),
+      bgmPlayInBackground: this.settings.bgmPlayInBackground,
     });
 
     if (new URLSearchParams(window.location.search).get('autostart') === '1') {
@@ -614,6 +639,7 @@ class WarlockBrawlGame {
     this.cameraShakeIntensity = 0;
     this.cameraTarget.set(0, 0, 2);
     this.roundEndedHandled = false;
+    this.victoryApplausePlayed = false;
     this.playerKillerLabel = '岩浆/环境';
     this.finishPhase = 'none';
     this.finishPhaseElapsed = 0;
@@ -657,6 +683,9 @@ class WarlockBrawlGame {
     this.screenState = 'title';
     this.matchPaused = true;
     this.input.setGameActive(false);
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0);
+    void this.bgm.playScene('title', 0.7);
     this.hud.setScreenVisibility('title', this.matchMode);
     this.hud.renderTitleScreenState();
   }
@@ -677,6 +706,9 @@ class WarlockBrawlGame {
     this.input.setKeybinds(this.settings.keybinds);
     this.rebuildSkillBar();
     this.hud.setScreenVisibility('playing', this.matchMode);
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(computeShrinkBgmRate(this.sim.shrinkSim.currentRadius));
+    void this.bgm.playScene(this.mapManager.getCurrentMapId(), 0.65);
     this.startRendering();
   }
 
@@ -688,6 +720,9 @@ class WarlockBrawlGame {
     this.shopUI.hide();
     this.combatView.clearDynamicEntities();
     this.hud.hideResultBanners();
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0);
+    void this.bgm.playScene('title', 0.8, true);
     this.hud.setScreenVisibility('title', this.matchMode);
     this.hud.renderTitleScreenState();
   }
@@ -709,8 +744,12 @@ class WarlockBrawlGame {
     this.mapManager.loadMap(this.settings.selectedMap);
     this.rebuildSimulation();
     this.rebuildSkillBar();
-    this.hud.syncMapButtons(this.mapManager.getCurrentMapId());
+    const activeMap = this.mapManager.getCurrentMapId();
+    this.hud.syncMapButtons(activeMap);
     this.sound.playUi('start');
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0, true);
+    void this.bgm.playScene(activeMap, 0.65);
     this.startRendering();
     this.hud.showToast(
       `4 人混战自由对局开始！3 名 [${BOT_DIFFICULTY_LABELS[this.settings.botDifficulty]} AI] 已随机配装就位`,
@@ -755,6 +794,9 @@ class WarlockBrawlGame {
     this.input.setGameActive(false);
     this.combatView.clearDynamicEntities();
     this.hud.hideResultBanners();
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0);
+    void this.bgm.playScene('shop', 0.75);
     this.hud.setScreenVisibility('shop', 'economy');
     this.shopUI.open(this.playerEcon, resetTab);
   }
@@ -776,6 +818,9 @@ class WarlockBrawlGame {
     this.rebuildSkillBar();
     this.hud.syncMapButtons(roundMap);
     this.sound.playUi('start');
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0, true);
+    void this.bgm.playScene(roundMap, 0.65);
     this.startRendering();
     this.hud.showToast(
       `第 ${this.currentRound} / ${ECONOMY.TOTAL_ROUNDS} 回合 · 随机地图：${MAP_DISPLAY_NAMES[roundMap]} 开战！`,
@@ -805,6 +850,9 @@ class WarlockBrawlGame {
         this.matchPaused = false;
         this.input.setGameActive(false);
         this.hud.hideResultBanners();
+        this.bgm.setKoDucking(false);
+        this.bgm.setTargetRate(1.0);
+        void this.bgm.playScene('title', 0.8, true);
         this.hud.setScreenVisibility('title', 'economy');
         this.hud.renderTitleScreenState();
         this.hud.openEconomyHeroModal();
@@ -823,6 +871,9 @@ class WarlockBrawlGame {
     this.mapManager.loadMap(targetMap);
     this.rebuildSimulation();
     this.hud.syncMapButtons(targetMap);
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0, true);
+    void this.bgm.playScene(targetMap, 0.65);
 
     if (targetMap === 'map1') {
       this.hud.showToast(
@@ -856,6 +907,9 @@ class WarlockBrawlGame {
     }
     this.rebuildSimulation();
     this.hud.syncMapButtons(cur);
+    this.bgm.setKoDucking(false);
+    this.bgm.setTargetRate(1.0, true);
+    void this.bgm.playScene(cur, 0.55);
     this.hud.showToast(`新一局 4 人混战开始（${cur}）！`);
   }
 
@@ -887,8 +941,10 @@ class WarlockBrawlGame {
     this.finishPhaseElapsed = 0;
     this.victoryCamElapsed = 0;
     this.victorySparkleTimer = 0;
+    this.bgm.setTargetRate(1.0);
 
-    if (this.pendingResultBanner === 'victory') {
+    if (!this.victoryApplausePlayed && this.pendingResultBanner === 'victory') {
+      this.victoryApplausePlayed = true;
       this.sound.playVictory();
     }
 
@@ -918,6 +974,7 @@ class WarlockBrawlGame {
   private enterScoreboardPhase(): void {
     this.finishPhase = 'scoreboard';
     this.finishPhaseElapsed = 0;
+    this.bgm.setKoDucking(false);
     this.hud.setWinnerPill(false);
 
     if (this.pendingResultBanner === 'victory') {
@@ -938,6 +995,7 @@ class WarlockBrawlGame {
   private handleRoundEnded(events: CombatEvent[]): void {
     if (this.roundEndedHandled) return;
     this.roundEndedHandled = true;
+    this.bgm.setKoDucking(true);
 
     const ranking = this.sim.getRanking();
     const placements = this.sim.getPlacements();
@@ -948,6 +1006,10 @@ class WarlockBrawlGame {
     const finalKillEv = [...events]
       .reverse()
       .find((e): e is Extract<CombatEvent, { type: 'wizard_killed' }> => e.type === 'wizard_killed');
+    if (finalKillEv) {
+      // Final kill already layers KO crowd roar + victory cheering & applause together inside CombatView -> SoundManager.playWizardKO.
+      this.victoryApplausePlayed = true;
+    }
     const victimVis = finalKillEv
       ? (this.wizardVisuals.find((w) => w.id === finalKillEv.wizardId) ?? null)
       : null;
@@ -1213,6 +1275,9 @@ class WarlockBrawlGame {
 
     // Step pure headless combat simulation & sync Three.js view
     const events = this.sim.step(dt, this.humanInputMap);
+    if (!this.sim.roundSettled) {
+      this.bgm.setTargetRate(computeShrinkBgmRate(this.sim.shrinkSim.currentRadius));
+    }
     if (events.length > 0) this.hudDelay = 0;
     const feedback = this.combatView.syncFromSimulation(this.sim, events, dt);
 

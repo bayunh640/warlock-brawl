@@ -44,9 +44,28 @@ const SFX_FILES = {
   wood_crack: 'wood_crack.ogg',
   parry_metal: 'parry_metal.ogg',
   shop_buy_coin: 'shop_buy_coin.ogg',
-  gong_ko: 'gong_ko.ogg',
-  bell_warn: 'bell_warn.ogg',
+  shrink_warning_alert: 'shrink_warning_alert.ogg',
+  crowd_ko_gasp: 'crowd_ko_gasp.ogg',
+  crowd_ko_roar: 'crowd_ko_roar.ogg',
+  crowd_ko_cheer1: 'crowd_ko_cheer1.ogg',
+  crowd_ko_cheer2: 'crowd_ko_cheer2.ogg',
+  crowd_ko_joy: 'crowd_ko_joy.ogg',
+  victory_applause_1: 'victory_applause_1.ogg',
+  victory_applause_2: 'victory_applause_2.ogg',
 } as const;
+
+const KO_CROWD_POOL: readonly SfxKey[] = [
+  'crowd_ko_gasp',
+  'crowd_ko_roar',
+  'crowd_ko_cheer1',
+  'crowd_ko_cheer2',
+  'crowd_ko_joy',
+];
+
+const VICTORY_APPLAUSE_POOL: readonly SfxKey[] = [
+  'victory_applause_1',
+  'victory_applause_2',
+];
 
 type SfxKey = keyof typeof SFX_FILES;
 
@@ -97,6 +116,7 @@ export class SoundManager {
   private readonly decodedBuffers = new Map<SfxKey, AudioBuffer>();
   private preloadPromise: Promise<void> | null = null;
   private readonly lastPlayedAt = new Map<string, number>();
+  private lastKoCrowdIdx = -1;
   private muted = false;
 
   public isMuted(): boolean {
@@ -788,60 +808,86 @@ export class SoundManager {
   public playShrinkWarning(): void {
     const ctx = this.readyContext();
     if (!ctx) return;
-    // Warm medieval arena warning bell (real recording, zero synth beep!)
-    this.playSample(ctx, 'bell_warn', {
+    // Urgent echoing arena double-pulse warning alert (replaces gentle bell chime)
+    this.playSample(ctx, 'shrink_warning_alert', {
       pan: 0,
-      gain: 0.56,
-      rate: 0.96,
-      reverb: 0.42,
-      maxDurSec: 0.85,
+      gain: 0.78,
+      rate: 1.0,
+      reverb: 0.24,
+      maxDurSec: 1.65,
     });
   }
 
   /**
-   * Elimination / Lava Execution / Cinematic Slow-Mo Final KO!
+   * Elimination / Lava Execution / Cinematic Slow-Mo Final KO:
+   * Triggers a randomized arena audience gasp/cheer/roar layered over a crisp impact punch.
    */
   public playWizardKO(lavaExecution: boolean, isFinalKill: boolean, pan = 0): void {
     const ctx = this.readyContext();
     if (!ctx) return;
     if (!this.allowVoice(ctx, isFinalKill ? 'final_ko' : 'ko', 0.08)) return;
 
+    // Pick a fresh audience reaction without repeating the exact same clip back-to-back
+    let idx = Math.floor(Math.random() * KO_CROWD_POOL.length);
+    if (idx === this.lastKoCrowdIdx && KO_CROWD_POOL.length > 1) {
+      idx = (idx + 1 + Math.floor(Math.random() * (KO_CROWD_POOL.length - 1))) % KO_CROWD_POOL.length;
+    }
+    this.lastKoCrowdIdx = idx;
+    const crowdKey = KO_CROWD_POOL[idx];
+
     if (isFinalKill) {
-      // Deep seismic final-blow slam + resonant medieval gong!
+      // Final kill plays the impact punch, 2.6s crowd reaction, and 3.5s victory cheering & applause together!
+      const vicKey = VICTORY_APPLAUSE_POOL[Math.floor(Math.random() * VICTORY_APPLAUSE_POOL.length)];
       this.playSample(ctx, 'meteor_boom', {
         pan,
-        gain: 0.84,
-        rate: 0.82,
-        reverb: 0.45,
+        gain: 0.36,
+        rate: 0.85,
+        reverb: 0.3,
+        maxDurSec: 0.48,
       });
-      this.playSample(ctx, 'gong_ko', {
+      this.playSample(ctx, crowdKey, {
         pan: 0,
-        gain: 0.68,
-        rate: 0.96,
-        reverb: 0.5,
-        delaySec: 0.04,
+        gain: 0.74,
+        rate: this.jitter(1.0, 0.03),
+        reverb: 0.22,
+        delaySec: 0.02,
+      });
+      this.playSample(ctx, vicKey, {
+        pan: 0,
+        gain: 0.86,
+        rate: 1.0,
+        reverb: 0.22,
+        delaySec: 0.14,
       });
     } else if (lavaExecution) {
       this.playSample(ctx, 'fire_explode', {
         pan,
-        gain: 0.72,
-        rate: 0.92,
-        reverb: 0.32,
+        gain: 0.4,
+        rate: 0.94,
+        reverb: 0.24,
+        maxDurSec: 0.42,
       });
-      this.playSample(ctx, 'gong_ko', {
+      this.playSample(ctx, crowdKey, {
         pan: 0,
-        gain: 0.54,
-        rate: 1.08,
-        reverb: 0.44,
-        delaySec: 0.03,
-        maxDurSec: 0.95,
+        gain: 0.88,
+        rate: this.jitter(1.02, 0.03),
+        reverb: 0.22,
+        delaySec: 0.04,
       });
     } else {
       this.playSample(ctx, 'kb_smash_heavy', {
         pan,
-        gain: 0.82,
-        rate: 0.88,
-        reverb: 0.32,
+        gain: 0.42,
+        rate: 0.92,
+        reverb: 0.2,
+        maxDurSec: 0.36,
+      });
+      this.playSample(ctx, crowdKey, {
+        pan: 0,
+        gain: 0.86,
+        rate: this.jitter(1.0, 0.03),
+        reverb: 0.22,
+        delaySec: 0.04,
       });
     }
   }
@@ -849,37 +895,13 @@ export class SoundManager {
   public playVictory(): void {
     const ctx = this.readyContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    const bus = this.createDirectBus(ctx, 0, 0.82, 0.55);
-
-    // Warm medieval fantasy harp fanfare arpeggio + soft chord pad
-    const arpNotes = [523.25, 659.25, 783.99, 987.77, 1046.5];
-    arpNotes.forEach((freq, i) => {
-      this.playHarpPluck(ctx, bus, now + i * 0.075, freq, 0.64, 0.16);
+    const key = VICTORY_APPLAUSE_POOL[Math.floor(Math.random() * VICTORY_APPLAUSE_POOL.length)];
+    this.playSample(ctx, key, {
+      pan: 0,
+      gain: 0.96,
+      rate: 1.0,
+      reverb: 0.24,
     });
-
-    const padStart = now + 0.12;
-    for (const f of [261.63, 392.0, 659.25]) {
-      const osc = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, padStart);
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(900, padStart);
-      filter.frequency.exponentialRampToValueAtTime(2200, padStart + 0.24);
-      filter.frequency.exponentialRampToValueAtTime(1000, padStart + 0.95);
-
-      gain.gain.setValueAtTime(0.0001, padStart);
-      gain.gain.linearRampToValueAtTime(0.08, padStart + 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.0001, padStart + 0.96);
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(bus);
-      osc.start(padStart);
-      osc.stop(padStart + 0.99);
-    }
   }
 
   /* ============================================================================
@@ -967,75 +989,6 @@ export class SoundManager {
 
     src.start(startTime, offset);
     src.stop(startTime + playDur + 0.02);
-  }
-
-  private createDirectBus(
-    ctx: BaseAudioContext,
-    pan: number,
-    gainScale: number,
-    reverb: number,
-  ): GainNode {
-    const input = ctx.createGain();
-    input.gain.value = gainScale;
-    let outNode: AudioNode = input;
-    if (typeof ctx.createStereoPanner === 'function' && Math.abs(pan) > 0.01) {
-      const panner = ctx.createStereoPanner();
-      panner.pan.value = Math.max(-0.76, Math.min(0.76, pan));
-      input.connect(panner);
-      outNode = panner;
-    }
-    if (this.dryBus) outNode.connect(this.dryBus);
-    if (this.wetSend && reverb > 0.01) {
-      const send = ctx.createGain();
-      send.gain.value = Math.min(1.0, reverb);
-      outNode.connect(send);
-      send.connect(this.wetSend);
-    }
-    return input;
-  }
-
-  private playHarpPluck(
-    ctx: BaseAudioContext,
-    dest: AudioNode,
-    startTime: number,
-    freq: number,
-    durationSec: number,
-    gainPeak: number,
-  ): void {
-    const osc = ctx.createOscillator();
-    const overtone = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    const overGain = ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, startTime);
-    overtone.type = 'sine';
-    overtone.frequency.setValueAtTime(freq * 2, startTime);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(6800, freq * 5.5), startTime);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(520, freq * 1.4), startTime + durationSec);
-
-    gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(gainPeak, startTime + 0.003);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
-
-    overGain.gain.setValueAtTime(0.0001, startTime);
-    overGain.gain.linearRampToValueAtTime(gainPeak * 0.36, startTime + 0.002);
-    overGain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec * 0.5);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-
-    overtone.connect(overGain);
-    overGain.connect(dest);
-
-    osc.start(startTime);
-    overtone.start(startTime);
-    osc.stop(startTime + durationSec + 0.02);
-    overtone.stop(startTime + durationSec + 0.02);
   }
 
   private createArenaImpulseResponse(ctx: BaseAudioContext, durationSec: number): AudioBuffer {

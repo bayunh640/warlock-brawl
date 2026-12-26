@@ -1,4 +1,6 @@
+import { getSharedBgmManager } from './audio/BgmManager.ts';
 import { HERO_LIST } from './config/constants.ts';
+import { loadPersistedSettings } from './config/settings.ts';
 
 const root = document.getElementById('app')!;
 const title = document.getElementById('screen-title')!;
@@ -20,14 +22,17 @@ function showLoadError(error: unknown): void {
 
 async function boot(): Promise<void> {
   const preview = params.get('preview');
-  if (preview === 'turnaround' || preview === 'sfx') {
+  if (preview === 'turnaround' || preview === 'sfx' || preview === 'bgm') {
     title.classList.add('hidden');
     if (preview === 'turnaround') {
       const { mountTurnaroundPreview } = await import('./preview/TurnaroundPreview.ts');
       mountTurnaroundPreview(root);
-    } else {
+    } else if (preview === 'sfx') {
       const { mountSfxPreview } = await import('./preview/SfxPreview.ts');
       mountSfxPreview(root);
+    } else {
+      const { mountBgmPreview } = await import('./preview/BgmPreview.ts');
+      mountBgmPreview(root);
     }
     return;
   }
@@ -53,6 +58,23 @@ async function boot(): Promise<void> {
     mountGame(root);
     return;
   }
+
+  // Start title screen BGM (random 2-track medieval pool) on first user interaction or autoplay.
+  const initialSettings = loadPersistedSettings();
+  const titleBgm = getSharedBgmManager();
+  titleBgm.setVolume(initialSettings.bgmVolume);
+  titleBgm.setMuted(initialSettings.muted);
+  titleBgm.setPlayInBackground(initialSettings.bgmPlayInBackground);
+  void titleBgm.playScene('title', 0.45);
+  const unlockTitleBgm = () => {
+    titleBgm.resumePendingScene();
+    if (titleBgm.isPlaying()) {
+      window.removeEventListener('pointerdown', unlockTitleBgm);
+      window.removeEventListener('keydown', unlockTitleBgm);
+    }
+  };
+  window.addEventListener('pointerdown', unlockTitleBgm);
+  window.addEventListener('keydown', unlockTitleBgm);
 
   // Hybrid boot: render the lightweight static title immediately with zero WebGL/RAF,
   // then prefetch the combat bundle during browser idle so the first menu click feels instant.

@@ -34,6 +34,8 @@ export interface PersistedSettings {
   ];
   keybinds: KeybindMap;
   muted: boolean;
+  bgmVolume: number;
+  bgmPlayInBackground: boolean;
   selectedMap: MapId;
   botDifficulty: BotDifficulty;
   bloomEnabled: boolean;
@@ -112,6 +114,8 @@ export function loadPersistedSettings(): PersistedSettings {
     loadout: [...DEFAULT_LOADOUT],
     keybinds: { ...DEFAULT_KEYBINDS },
     muted: false,
+    bgmVolume: 0.48,
+    bgmPlayInBackground: false,
     selectedMap: 'map0',
     botDifficulty: 'low',
     bloomEnabled: true,
@@ -176,10 +180,18 @@ export function loadPersistedSettings(): PersistedSettings {
     ? (parsed.botDifficulty as BotDifficulty)
     : 'low';
 
+  const rawBgmVol = parsed.bgmVolume;
+  const bgmVolume =
+    typeof rawBgmVol === 'number' && Number.isFinite(rawBgmVol)
+      ? Math.max(0, Math.min(1, rawBgmVol))
+      : fallback.bgmVolume;
+
   return {
     loadout,
     keybinds,
     muted: parsed.muted === true,
+    bgmVolume,
+    bgmPlayInBackground: parsed.bgmPlayInBackground === true,
     selectedMap,
     botDifficulty,
     bloomEnabled: parsed.bloomEnabled !== false,

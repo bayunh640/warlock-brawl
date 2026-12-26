@@ -1,6 +1,6 @@
-# Warlock Brawl — CC0 Open-Source Medieval Fantasy Audio Credits
+# Warlock Brawl — Open-Source & Royalty-Free Audio Credits
 
-All audio samples in `public/sfx/` are licensed under **CC0 1.0 Universal (Public Domain)**:
+All audio samples in `public/sfx/` are licensed under **CC0 1.0 Universal (Public Domain)** or the **Mixkit Free Sound Effects License**:
 
 1. **open-RPGFXS** (`vetyj2/open-RPGFXS`, GitHub, CC0 1.0 Universal)
    - `fire_cast_1.wav`, `fire_cast_2.wav`, `fire_barrage.wav`, `fire_giant_cast.wav`
@@ -13,9 +13,14 @@ All audio samples in `public/sfx/` are licensed under **CC0 1.0 Universal (Publi
 
 2. **80 CC0 RPG SFX & 100 CC0 SFX** (by `rubberduck`, OpenGameArt.org, CC0 1.0 Universal)
    - `spell_cast.ogg`, `fire_torch.ogg`, `scroll_book.ogg`, `wood_crack.ogg`, `parry_metal.ogg`
-   - `shop_buy_coin.ogg` (`item_coins_01.ogg`), `gong_ko.ogg`, `bell_warn.ogg`
+   - `shop_buy_coin.ogg` (`item_coins_01.ogg`)
 
-UI cues use these CC0 recordings with playback-rate, gain and envelope edits:
+3. **Mixkit Free Sound Effects** (Mixkit Sound Effects Free License — https://mixkit.co/license/#sfxFree)
+   - Arena KO audience reactions (random pool): `crowd_ko_gasp.ogg` (#2110), `crowd_ko_roar.ogg` (#462), `crowd_ko_cheer1.ogg` (#459), `crowd_ko_cheer2.ogg` (#531), `crowd_ko_joy.ogg` (#3022)
+   - Victory cheering & applause: `victory_applause_1.ogg` (#610), `victory_applause_2.ogg` (#518)
+   - Shrink-zone 3s warning alert: `shrink_warning_alert.ogg` (#1006, trimmed to crisp double-pulse alert)
+
+UI cues use these recordings with playback-rate, gain and envelope edits:
 - Selection and slot movement use `rock_hit.wav`.
 - Successful purchases and upgrades use `shop_buy_coin.ogg` (crisp gold coin jingle).
 - Refunds, sales and undo use `scroll_book.ogg`.

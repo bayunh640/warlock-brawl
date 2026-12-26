@@ -15,6 +15,7 @@
 - 直接开打：https://bayunh640.github.io/warlock-brawl/
 - 3D 体素角色三视图预览：https://bayunh640.github.io/warlock-brawl/?preview=turnaround
 - 音效试听与离线体检台：https://bayunh640.github.io/warlock-brawl/?preview=sfx
+- 多地图 BGM 与缩圈变速试听台：https://bayunh640.github.io/warlock-brawl/?preview=bgm
 
 ## 快速运行（本地开发）
 
@@ -30,6 +31,7 @@
 - 实战入口：`http://localhost:5173/`（加 `?autostart=1` 直接开打）
 - 角色三视图 & 4 人辨识度预览：`http://localhost:5173/?preview=turnaround`
 - 音效试听与离线体检台：`http://localhost:5173/?preview=sfx`
+- 多地图 BGM 与缩圈变速试听台：`http://localhost:5173/?preview=bgm`
 - 构建、回归与平衡模拟（另开终端）：
   ```bash
   npm run build

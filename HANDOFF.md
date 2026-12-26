@@ -1,8 +1,8 @@
 # 《术士之战》(Warlock Brawl) — 跨设备交接书 & 架构演进建议
 
-> **交接日期**：2026-12-24（v1.4.0）
+> **交接日期**：2026-12-26（v1.5.0）
 > **项目路径**：`warlock-brawl/`（已随仓打包 3 个专用 Agent Skills 至 `.agents/skills/`）
-> **当前状态**：`v1.4.0` 已验证并发布，构建、5 套自动化回归、浏览器实机与 Windows `start.bat` 均通过，完整改动见 [CHANGELOG.md](./CHANGELOG.md)。
+> **当前状态**：`v1.5.0` 已验证并发布（全场景中世纪动态变速 BGM + 后台播放开关 + 竞技场观众击杀/欢呼鼓掌/缩圈警报升级），完整改动见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ---
 
@@ -30,6 +30,7 @@ npm run sim:economy
 - 跳过标题页直接 4 人混战：`http://localhost:5173/?autostart=1`
 - 3D 角色三视图 & 4 人 45.7° 辨识度核验页：`http://localhost:5173/?preview=turnaround`（亦可在游戏设置 → 开发者入口输入密码 `gemini` 直达）
 - 中世纪音效试听与声学体检台：`http://localhost:5173/?preview=sfx`（同样收纳于设置 → 开发者入口）
+- 多地图中世纪 BGM 与缩圈变速试听台：`http://localhost:5173/?preview=bgm`（同样收纳于设置 → 开发者入口）
 - 强制指定 GLB 高精模对比：`http://localhost:5173/?model=glb`（或游戏内 **设置 → 角色画风** 一键热切换）
 
 > **内置项目技能（务必先看）**：仓内 `.agents/skills/` 已随仓附带 3 个专属 Skill，涉及对应领域请直接查阅：

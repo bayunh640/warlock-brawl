@@ -141,6 +141,17 @@
           <button id="settings-audio-toggle" class="btn active" type="button">🔊 开启</button>
         </div>
         <div class="setting-row" style="margin-bottom: 10px;">
+          <span>背景音乐音量（BGM · 随缩圈加速）</span>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <input id="settings-bgm-volume" type="range" min="0" max="100" value="48" style="width: 120px; accent-color: #c084fc; cursor: pointer;" />
+            <span id="settings-bgm-volume-val" style="min-width: 36px; text-align: right; font-size: 12px; font-weight: 700; color: #e2e8f0; font-family: ui-monospace, monospace;">48%</span>
+          </div>
+        </div>
+        <div class="setting-row" style="margin-bottom: 10px;">
+          <span>切换后台时继续播放 BGM</span>
+          <button id="settings-bgm-bg-toggle" class="btn" type="button">⏸ 后台暂停</button>
+        </div>
+        <div class="setting-row" style="margin-bottom: 10px;">
           <span>画面特效（HDR 泛光 / 实时阴影）</span>
           <div style="display: flex; gap: 6px;">
             <button id="settings-bloom-toggle" class="btn active" type="button">✨ 泛光：开</button>
@@ -164,7 +175,7 @@
         <div id="settings-keybinds-list" class="settings-list"></div>
         <div class="dev-entry-section">
           <div class="setting-row dev-entry-row">
-            <span>🛠️ 开发者入口（模型三视图 / 音效试听工坊）</span>
+            <span>🛠️ 开发者入口（模型 / 音效 / BGM 试听工坊）</span>
             <button id="settings-dev-toggle" class="btn secondary" type="button">🔒 进入</button>
           </div>
           <div id="settings-dev-panel" class="dev-panel hidden">
@@ -190,6 +201,9 @@
                 </button>
                 <button id="settings-dev-sfx" class="btn dev-tool-btn" type="button">
                   🎧 音效试听与声学质检台
+                </button>
+                <button id="settings-dev-bgm" class="btn dev-tool-btn" type="button">
+                  🎼 BGM 小样与缩圈变速试听台
                 </button>
               </div>
             </div>

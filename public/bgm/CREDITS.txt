@@ -1,0 +1,15 @@
+# Warlock Brawl — BGM Asset Credits (All CC0 1.0 Public Domain)
+
+All 9 BGM tracks in `public/bgm/` are sourced from OpenGameArt.org under **CC0 1.0 Universal (Public Domain)**, loudness-normalized to `-16 LUFS` (`-1.5 dBTP`) and encoded to 44.1 kHz stereo OGG Vorbis (`-q:a 3`).
+
+| File | Scene | Track Title | Composer | License | Source |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `title_bards_tale.ogg` | Title (Random 1) | Medieval: The Bard's Tale (Loop) | RandomMind | CC0 1.0 | https://opengameart.org/content/medieval-the-bards-tale |
+| `title_exploration.ogg` | Title (Random 2) | Medieval: Exploration | RandomMind | CC0 1.0 | https://opengameart.org/content/medieval-exploration |
+| `shop_old_tower_inn.ogg` | Shop | Medieval: The Old Tower Inn (Loop) | RandomMind | CC0 1.0 | https://opengameart.org/content/medieval-the-old-tower-inn |
+| `map0_medieval_battle.ogg` | Map 0 Plains | Medieval: Battle (Loop) | RandomMind | CC0 1.0 | https://opengameart.org/content/medieval-battle |
+| `map1_minstrel_dance.ogg` | Map 1 Forest | Medieval: Minstrel Dance (Loop) | RandomMind | CC0 1.0 | https://opengameart.org/content/medieval-minstrel-dance |
+| `map2_battle_theme_a.ogg` | Map 2 Pillars | Battle Theme A | cynicmusic | CC0 1.0 | https://opengameart.org/content/battle-theme-a |
+| `map3_wintery_loop.ogg` | Map 3 Snow | Wintery Loop | Emma_MA | CC0 1.0 | https://opengameart.org/content/wintery-loop |
+| `map4_desert_mystic.ogg` | Map 4 Desert | Desert Mystic (Var. 3) | PolygonDan | CC0 1.0 | https://opengameart.org/content/desertmystic-dynastic-egyptian-theme-cc0 |
+| `map5_wizards_battlefield.ogg` | Map 5 Portal | Wizard's Battlefield (165 BPM) | MintoDog | CC0 1.0 | https://opengameart.org/content/wizards-battlefield |
